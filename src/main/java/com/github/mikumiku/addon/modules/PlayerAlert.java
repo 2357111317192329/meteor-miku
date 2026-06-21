@@ -3,18 +3,21 @@ package com.github.mikumiku.addon.modules;
 
 import com.github.mikumiku.addon.BaseModule;
 import com.github.mikumiku.addon.util.ChatUtils;
+import com.github.mikumiku.addon.util.MikuUtil;
 import com.github.mikumiku.addon.util.Via;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.friends.Friends;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.client.sound.PositionedSoundInstance;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.registry.Registries;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 
-import java.util.HashSet;
-import java.util.Set;
+import java.util.*;
 
 
 /**
@@ -50,6 +53,9 @@ public class PlayerAlert extends BaseModule {
 
     // 用于跟踪靠近检测距离内的玩家
     private final Set<String> playersInCloseRange = new HashSet<>();
+
+    // 用于缓存玩家套装信息（离开时使用）
+    private final Map<String, String> playerArmorCache = new HashMap<>();
 
     // 模块设置
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
@@ -172,6 +178,7 @@ public class PlayerAlert extends BaseModule {
         knownPlayers.clear();
         playersInRenderDistance.clear();
         playersInCloseRange.clear();
+        playerArmorCache.clear();
         tickCounter = 0;
         ChatUtils.sendMsg("看门狗已启动，靠近检测距离: " + range.get().intValue());
     }
@@ -181,6 +188,7 @@ public class PlayerAlert extends BaseModule {
         knownPlayers.clear();
         playersInRenderDistance.clear();
         playersInCloseRange.clear();
+        playerArmorCache.clear();
         ChatUtils.sendMsg("看门狗已关闭");
     }
 
@@ -264,6 +272,9 @@ public class PlayerAlert extends BaseModule {
     private void alertPlayerEnterRenderDistance(PlayerEntity player, double distance) {
         String playerName = Via.getGameProfileName(player);
 
+        // 缓存玩家套装信息
+        playerArmorCache.put(playerName, getArmorSetName(player));
+
         // 播放声音
         if (playSound.get()) {
             playEnterSound();
@@ -288,6 +299,9 @@ public class PlayerAlert extends BaseModule {
         if (chatAlert.get()) {
             sendChatAlertLeave(playerName, "离开视距");
         }
+
+        // 清除缓存
+        playerArmorCache.remove(playerName);
     }
 
     /**
@@ -295,6 +309,9 @@ public class PlayerAlert extends BaseModule {
      */
     private void alertPlayerEnterCloseRange(PlayerEntity player, double distance) {
         String playerName = Via.getGameProfileName(player);
+
+        // 更新缓存玩家套装信息
+        playerArmorCache.put(playerName, getArmorSetName(player));
 
         // 播放声音
         if (playSound.get()) {
@@ -359,9 +376,15 @@ public class PlayerAlert extends BaseModule {
      */
     private void sendChatAlert(PlayerEntity player, double distance, String alertType) {
         String playerName = Via.getGameProfileName(player);
+        String armorSet = getArmorSetName(player);
         StringBuilder message = new StringBuilder();
 
         message.append("§c[看门狗] §f").append(alertType).append(": §e").append(playerName);
+
+        // 添加套装信息
+        if (!armorSet.equals("裸吊")) {
+            message.append(" §7[").append(armorSet).append("]");
+        }
 
         if (showDistance.get()) {
             message.append(" §7(距离: §a").append(String.format("%.1f", distance)).append("§7)");
@@ -382,8 +405,14 @@ public class PlayerAlert extends BaseModule {
      * 发送聊天提醒 (离开)
      */
     private void sendChatAlertLeave(String playerName, String alertType) {
+        String armorSet = playerArmorCache.getOrDefault(playerName, "");
         StringBuilder message = new StringBuilder();
         message.append("§c[看门狗] §f").append(alertType).append(": §e").append(playerName);
+
+        // 添加套装信息
+        if (!armorSet.isEmpty() && !armorSet.equals("裸吊")) {
+            message.append(" §7[").append(armorSet).append("]");
+        }
 
         // 发送本地聊天消息
         ChatUtils.sendMsg(message.toString());
@@ -417,6 +446,67 @@ public class PlayerAlert extends BaseModule {
         knownPlayers.clear();
         playersInRenderDistance.clear();
         playersInCloseRange.clear();
+        playerArmorCache.clear();
         ChatUtils.sendMsg("已刷新玩家列表");
+    }
+
+    /**
+     * 获取玩家套装名称
+     */
+    private String getArmorSetName(PlayerEntity player) {
+        // 获取四个护甲槽
+        ItemStack head = player.getEquippedStack(EquipmentSlot.HEAD);
+        ItemStack chest = player.getEquippedStack(EquipmentSlot.CHEST);
+        ItemStack legs = player.getEquippedStack(EquipmentSlot.LEGS);
+        ItemStack feet = player.getEquippedStack(EquipmentSlot.FEET);
+
+        // 全为空
+        if (head.isEmpty() && chest.isEmpty() && legs.isEmpty() && feet.isEmpty()) {
+            return "裸吊";
+        }
+
+        // 记录每种材质的数量
+        Map<String, Integer> typeCount = new HashMap<>();
+        ItemStack[] items = {head, chest, legs, feet};
+
+        for (ItemStack item : items) {
+            if (MikuUtil.isArmor(item.getItem())) {
+                String matId = Registries.ITEM.getId(item.getItem()).toString();
+
+                // 转中文标签
+                String type;
+                if (matId.contains("netherite")) type = "合金";
+                else if (matId.contains("diamond")) type = "钻石";
+                else if (matId.contains("iron")) type = "铁";
+                else if (matId.contains("gold")) type = "金";
+                else if (matId.contains("chain")) type = "锁链";
+                else if (matId.contains("leather")) type = "皮革";
+                else if (matId.contains("turtle")) type = "海龟";
+                else if (matId.contains("armadillo")) type = "犰狳";
+                else type = matId; // 支持模组护甲
+
+                typeCount.merge(type, 1, Integer::sum);
+            }
+        }
+
+        // 没有任何护甲
+        if (typeCount.isEmpty()) return "裸吊";
+
+        // 找出现最多的材质
+        String mainType = null;
+        int maxCount = 0;
+        for (Map.Entry<String, Integer> e : typeCount.entrySet()) {
+            if (e.getValue() > maxCount) {
+                mainType = e.getKey();
+                maxCount = e.getValue();
+            }
+        }
+
+        // 判断是否为混合套
+        if (typeCount.size() == 1) {
+            return mainType + "套";
+        } else {
+            return mainType + "套" + "(混)";
+        }
     }
 }

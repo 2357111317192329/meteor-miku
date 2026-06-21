@@ -137,6 +137,7 @@ public class Hover extends BaseModule {
 
         // 同时发送到服务器确保其他玩家也能看到
         mc.player.networkHandler.sendPacket(
+            //LookAndOnGround
             Via.get(currentYaw,
                 mc.player.getPitch(),
                 mc.player.isOnGround())

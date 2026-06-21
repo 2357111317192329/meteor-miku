@@ -26,7 +26,6 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.effect.StatusEffect;
 import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.Packet;
 import net.minecraft.network.packet.c2s.play.*;
@@ -34,6 +33,7 @@ import net.minecraft.particle.ParticleType;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.screen.sync.ItemStackHash;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.Hand;
@@ -628,11 +628,10 @@ public class DebugModule extends BaseModule {
 
         // 点击槽位
         if (packet instanceof ClickSlotC2SPacket click) {
-            int slot = click.getSlot(); // 被点击的槽位
-            int button = click.getButton(); // 鼠标键
-            SlotActionType actionType = click.getActionType(); // 点击动作类型（PICKUP、QUICK_MOVE等）
-            ItemStack stack = click.getStack(); // 被点击槽位上的物品
-            Int2ObjectMap<ItemStack> modified = click.getModifiedStacks(); // 修改的槽位
+            int slot = click.slot(); // 被点击的槽位
+            int button = click.button(); // 鼠标键
+            SlotActionType actionType = click.actionType(); // 点击动作类型（PICKUP、QUICK_MOVE等）
+            Int2ObjectMap<ItemStackHash> modifieded = click.modifiedStacks();// 被点击槽位上的物品
 
             return String.format("""
                     ===ClickSlot===
@@ -640,16 +639,13 @@ public class DebugModule extends BaseModule {
                     槽位: %d
                     按钮: %d
                     动作类型: %s
-                    物品: %s x%d
                     修改项:
                       %s
                     """,
                 slot,
                 button,
                 actionType,
-                stack.getItem().getName().getString(),
-                stack.getCount(),
-                formatItemMap(modified)
+                formatItemMap(modifieded)
             );
         }
 
@@ -825,18 +821,18 @@ public class DebugModule extends BaseModule {
         return str.substring(0, maxLength - 3) + "...";
     }
 
-    private static String formatItemMap(Int2ObjectMap<ItemStack> map) {
+    private static String formatItemMap(Int2ObjectMap<ItemStackHash> map) {
         if (map == null || map.isEmpty()) return "无修改";
 
         StringBuilder sb = new StringBuilder();
         sb.append("修改槽位:\n");
         map.forEach((slot, stack) -> {
-            String itemName = stack.isEmpty() ? "空" : stack.getItem().getName().getString();
-            sb.append(String.format("  [%d] %s x%d\n", slot, itemName, stack.getCount()));
+            ItemStackHash.Impl stackHash = (ItemStackHash.Impl) stack;
+            String itemName = stackHash.item().getIdAsString();
+            sb.append(String.format("  [%d] %s x%d\n", slot, itemName, stackHash.count()));
         });
         return sb.toString();
     }
-
 
     private static String getReadablePacketName(Packet<?> packet) {
         String deobfName = packet.getClass().getSimpleName(); // 混淆名，例如 "net.minecraft.class_2828$class_2830"

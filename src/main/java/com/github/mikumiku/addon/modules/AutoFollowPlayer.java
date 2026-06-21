@@ -105,7 +105,7 @@ public class AutoFollowPlayer extends BaseModule {
 
 
     public AutoFollowPlayer() {
-        super(BaseModule.CATEGORY_MIKU_COMBAT, "鞘翅追人", "鞘翅追人");
+        super(BaseModule.CATEGORY_MIKU_COMBAT, "鞘翅追人", "在空中鞘翅滑翔时，自动对准视角追人");
     }
 
     @Override

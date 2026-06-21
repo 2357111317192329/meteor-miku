@@ -70,7 +70,7 @@ public class BlockPosListSetting extends Setting<List<BlockPos>> {
     protected List<BlockPos> load(NbtCompound tag) {
         get().clear();
 
-        NbtList valueTag = tag.getList("value", NbtElement.INT_ARRAY_TYPE);
+        NbtList valueTag = tag.getList("value").get();
         for (NbtElement element : valueTag) {
             int[] coords = ((NbtIntArray) element).getIntArray();
             if (coords.length == 3) {

@@ -9,10 +9,12 @@ import net.minecraft.network.packet.s2c.play.GameMessageS2CPacket;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 public class AutoLoginPlus extends BaseModule {
     private final SettingGroup sgGeneral = this.settings.getDefaultGroup();
     private final SettingGroup sgAccounts = this.settings.createGroup("账户管理");
+    private final SettingGroup sgImportExport = this.settings.createGroup("导入导出");
 
     // 当前用户名显示（只读）
     private final Setting<String> currentUsername = this.sgGeneral
@@ -34,6 +36,50 @@ public class AutoLoginPlus extends BaseModule {
                 .build()
         );
 
+    // 导入输入框
+    private final Setting<String> importInput = this.sgImportExport
+        .add(
+            new StringSetting.Builder()
+                .name("导入账户")
+                .description("粘贴账户列表，格式: 用户名:密码，每行一个")
+                .defaultValue("")
+                .build()
+        );
+
+    // 导出显示框
+    private final Setting<String> exportOutput = this.sgImportExport
+        .add(
+            new StringSetting.Builder()
+                .name("导出账户")
+                .description("当前账户列表，格式: 用户名:密码，每行一个")
+                .defaultValue("")
+                .build()
+        );
+
+    // 导入按钮
+    private final Setting<Boolean> importButton = this.sgImportExport
+        .add(
+            new BoolSetting.Builder()
+                .name("执行导入")
+                .description("点击导入上方输入框中的账户")
+                .defaultValue(false)
+                .visible(() -> false)
+                .onChanged(this::onImportButtonClick)
+                .build()
+        );
+
+    // 导出按钮
+    private final Setting<Boolean> exportButton = this.sgImportExport
+        .add(
+            new BoolSetting.Builder()
+                .name("执行导出")
+                .description("点击将账户列表导出到上方输出框")
+                .defaultValue(false)
+                .visible(() -> false)
+                .onChanged(this::onExportButtonClick)
+                .build()
+        );
+
     // 调试模式
     private final Setting<Boolean> debugMode = this.sgGeneral
         .add(
@@ -45,7 +91,7 @@ public class AutoLoginPlus extends BaseModule {
         );
 
     // 存储解析后的账户信息
-    private Map<String, String> accounts = new HashMap<>();
+    private final Map<String, String> accounts = new HashMap<>();
     private String lastDetectedUsername = "";
 
     public AutoLoginPlus() {
@@ -69,14 +115,102 @@ public class AutoLoginPlus extends BaseModule {
     }
 
     /**
+     * 导入按钮点击回调
+     */
+    private void onImportButtonClick(Boolean value) {
+        if (value) {
+            performImport();
+            importButton.set(false);
+        }
+    }
+
+    /**
+     * 导出按钮点击回调
+     */
+    private void onExportButtonClick(Boolean value) {
+        if (value) {
+            performExport();
+            exportButton.set(false);
+        }
+    }
+
+    /**
+     * 执行导入操作
+     */
+    private void performImport() {
+        String input = importInput.get();
+        if (input == null || input.trim().isEmpty()) {
+            warning("导入内容为空");
+            return;
+        }
+
+        try {
+            String[] lines = input.split("\n");
+            int importedCount = 0;
+
+            for (String line : lines) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) continue;
+
+                String[] parts = trimmed.split(":");
+                if (parts.length == 2) {
+                    String username = parts[0].trim();
+                    String password = parts[1].trim();
+                    if (!username.isEmpty() && !password.isEmpty()) {
+                        accounts.put(username, password);
+                        importedCount++;
+                    }
+                }
+            }
+
+            // 同步到 accountList 设置
+            syncAccountsToList();
+
+            if (debugMode.get()) {
+                info("成功导入 " + importedCount + " 个账户");
+            }
+        } catch (Exception e) {
+            error("导入失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 执行导出操作
+     */
+    private void performExport() {
+        if (accounts.isEmpty()) {
+            warning("账户列表为空，无法导出");
+            return;
+        }
+
+        String exportText = accounts.entrySet().stream()
+            .map(entry -> entry.getKey() + ":" + entry.getValue())
+            .collect(Collectors.joining("\n"));
+
+        exportOutput.set(exportText);
+
+        if (debugMode.get()) {
+            info("已导出 " + accounts.size() + " 个账户到输出框");
+        }
+    }
+
+    /**
+     * 同步内存中的账户到设置列表
+     */
+    private void syncAccountsToList() {
+        List<String> list = accounts.entrySet().stream()
+            .map(entry -> entry.getKey() + ":" + entry.getValue())
+            .collect(Collectors.toList());
+        accountList.set(list);
+    }
+
+    /**
      * 获取当前MC客户端的用户名
      */
     private String getCurrentUsername() {
         try {
             if (mc != null && mc.player != null) {
-                String username = mc.player.getName().getString();
-
-                return username;
+                return mc.player.getName().getString();
             }
         } catch (Exception e) {
             if (debugMode.get()) {
@@ -158,9 +292,11 @@ public class AutoLoginPlus extends BaseModule {
             String currentUser = getCurrentUsername();
 
             if (password != null && !password.isEmpty()) {
-                mc.getNetworkHandler().sendChatCommand("login " + password);
-                if (debugMode.get()) {
-                    info("为用户 " + currentUser + " 自动登录");
+                if (mc.getNetworkHandler() != null) {
+                    mc.getNetworkHandler().sendChatCommand("login " + password);
+                    if (debugMode.get()) {
+                        info("为用户 " + currentUser + " 自动登录");
+                    }
                 }
             } else {
                 if (debugMode.get()) {

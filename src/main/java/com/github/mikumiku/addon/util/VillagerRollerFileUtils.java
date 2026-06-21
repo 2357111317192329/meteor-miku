@@ -44,7 +44,7 @@ public class VillagerRollerFileUtils {
             return false;
         }
 
-        NbtList nbtList = nbtData.getList("rolling", NbtElement.COMPOUND_TYPE);
+        NbtList nbtList = nbtData.getListOrEmpty("rolling");
         searchingEnchants.clear();
 
         for (NbtElement element : nbtList) {

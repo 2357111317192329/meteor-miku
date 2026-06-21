@@ -14,12 +14,16 @@ import meteordevelopment.orbit.EventHandler;
 import net.minecraft.block.*;
 import net.minecraft.block.enums.BlockHalf;
 import net.minecraft.block.enums.SlabType;
+import net.minecraft.fluid.FluidState;
+import net.minecraft.fluid.Fluids;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
 import net.minecraft.state.property.Properties;
 import net.minecraft.state.property.Property;
+import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
 
 import java.util.*;
 
@@ -163,6 +167,22 @@ public class BestPrinter extends BaseModule {
         new BoolSetting.Builder()
             .name("泥土处理")
             .description("草方块不足时，泥土也认为是草方块。")
+            .defaultValue(true)
+            .build()
+    );
+
+    private final Setting<Boolean> lavaHandling = slabSettings.add(
+        new BoolSetting.Builder()
+            .name("岩浆处理")
+            .description("是否启用岩浆的特殊放置逻辑。需要岩浆桶。")
+            .defaultValue(true)
+            .build()
+    );
+
+    private final Setting<Boolean> waterHandling = slabSettings.add(
+        new BoolSetting.Builder()
+            .name("水源处理")
+            .description("是否启用水源的特殊放置逻辑。需要水桶。")
             .defaultValue(true)
             .build()
     );
@@ -467,8 +487,18 @@ public class BestPrinter extends BaseModule {
 
         BagUtil.doSwap(inventorySlot);
 
+        // 检查是否是岩浆方块，需要特殊处理
+        if (lavaHandling.get() && targetState.getBlock() == Blocks.LAVA) {
+            FluidState fluidState = targetState.getFluidState();
+            boolean isFlowing = fluidState.getFluid() == Fluids.FLOWING_LAVA;
+            placeLavaBlock(targetPos, isFlowing);
+        }
+        // 检查是否是水源方块，需要特殊处理
+        else if (waterHandling.get() && targetState.getBlock() == Blocks.WATER) {
+            placeWaterBlock(targetPos);
+        }
         // 检查是否是半砖方块，需要特殊处理
-        if (slabHandling.get() && targetState.getBlock() instanceof SlabBlock) {
+        else if (slabHandling.get() && targetState.getBlock() instanceof SlabBlock) {
             placeSlabBlock(targetPos, targetState);
         }
         // 检查是否是楼梯方块，需要特殊处理
@@ -575,6 +605,46 @@ public class BestPrinter extends BaseModule {
         } else {
             BaritoneUtil.placeBlock(pos);
         }
+    }
+
+    /**
+     * 放置岩浆方块（流体）
+     * 岩浆是流体，需要使用岩浆桶放置
+     * 放置后会消耗桶，玩家获得空桶
+     */
+    private void placeLavaBlock(BlockPos pos, boolean isFlowing) {
+
+        // 岩浆桶需要使用 interactItem 而不是 interactBlock
+        // 因为岩浆是通过使用物品来放置流体，而不是点击相邻方块
+
+        // 使用 interactItem 直接使用岩浆桶
+        Vec3d hitPos = pos.toCenterPos();
+        boolean rot = RotationManager.getInstance().register(new Rotation(hitPos).setPriority(10));
+        if (!rot) {
+            return;
+        }
+        mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+        mc.player.swingHand(Hand.MAIN_HAND);
+
+    }
+
+    /**
+     * 放置水源方块（流体）
+     * 水源是流体，需要使用水桶放置
+     * 放置后会消耗桶，玩家获得空桶
+     */
+    private void placeWaterBlock(BlockPos pos) {
+        // 岩浆桶需要使用 interactItem 而不是 interactBlock
+        // 因为岩浆是通过使用物品来放置流体，而不是点击相邻方块
+
+        // 使用 interactItem 直接使用岩浆桶
+        Vec3d hitPos = pos.toCenterPos();
+        boolean rot = RotationManager.getInstance().register(new Rotation(hitPos).setPriority(10));
+        if (!rot) {
+            return;
+        }
+        mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+        mc.player.swingHand(Hand.MAIN_HAND);
     }
 
     /**
@@ -910,15 +980,26 @@ public class BestPrinter extends BaseModule {
      * 检查目标方块是否有效（不是空气）
      */
     private boolean isValidTargetBlock(BlockState targetState) {
-        return targetState.getBlock() != Blocks.AIR
-            && targetState.getBlock().asItem() != Items.AIR;
+        Block block = targetState.getBlock();
+        if (block == Blocks.AIR) return false;
+        if (block instanceof FluidBlock) return true;
+        return block.asItem() != Items.AIR;
     }
 
     /**
      * 检查目标方块与当前方块是否不同
      */
     private boolean isBlockDifferent(SchematicContext context) {
-        return context.targetState.getBlock() != context.currentState.getBlock();
+        boolean diffBlock = context.targetState.getBlock() != context.currentState.getBlock();
+        if (diffBlock) {
+            return true;
+        }
+
+        if (context.targetState.getBlock() == Blocks.LAVA || context.targetState.getBlock() == Blocks.WATER) {
+            return context.targetState.getFluidState().getLevel() != context.currentState.getFluidState().getLevel();
+        }
+
+        return diffBlock;
     }
 
     /**
@@ -938,6 +1019,8 @@ public class BestPrinter extends BaseModule {
     /**
      * 在背包中查找目标方块
      * 支持草方块替代逻辑：如果是草方块且背包没有，则尝试用泥土代替
+     * 支持岩浆桶：岩浆方块需要使用岩浆桶放置
+     * 支持水桶：水源方块需要使用水桶放置
      *
      * @param targetState 目标方块状态
      * @return 物品在背包中的槽位，如果没有找到返回-1
@@ -945,6 +1028,26 @@ public class BestPrinter extends BaseModule {
     private int findBlockInInventory(BlockState targetState) {
         Block targetBlock = targetState.getBlock();
         Item targetItem = targetBlock.asItem();
+
+        // 特殊处理：岩浆方块需要使用岩浆桶
+        if (targetBlock == Blocks.LAVA) {
+            int slot = BagUtil.findItemInventorySlotGrim(Items.LAVA_BUCKET);
+            if (slot != -1) {
+                return slot;
+            }
+            // 如果没有岩浆桶，返回-1
+            return -1;
+        }
+
+        // 特殊处理：水源方块需要使用水桶
+        if (targetBlock == Blocks.WATER) {
+            int slot = BagUtil.findItemInventorySlotGrim(Items.WATER_BUCKET);
+            if (slot != -1) {
+                return slot;
+            }
+            // 如果没有水桶，返回-1
+            return -1;
+        }
 
         // 先尝试查找目标方块本身
         int slot = BagUtil.findItemInventorySlotGrim(targetItem);

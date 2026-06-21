@@ -77,7 +77,7 @@ public class StringMapSetting extends Setting<Map<String, String>> {
         NbtCompound valueTag = Via.getNbtCompound(tag, "map");
 
         for (String key : valueTag.getKeys()) {
-            get().put(key, valueTag.getString(key));
+            get().put(key, valueTag.getString(key).get());
         }
 
         return get();

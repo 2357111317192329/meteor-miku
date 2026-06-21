@@ -44,7 +44,8 @@ public class VillagerProfessionListSetting extends Setting<List<VillagerProfessi
                     professions.add(profession);
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
 
         return professions;
     }
@@ -81,9 +82,9 @@ public class VillagerProfessionListSetting extends Setting<List<VillagerProfessi
     public List<VillagerProfession> load(NbtCompound tag) {
         get().clear();
 
-        NbtList valueTag = tag.getList("value", 8);
+        NbtList valueTag = tag.getList("value").get();
         for (NbtElement tagI : valueTag) {
-            VillagerProfession profession = Registries.VILLAGER_PROFESSION.get(Identifier.of(tagI.asString()));
+            VillagerProfession profession = Registries.VILLAGER_PROFESSION.get(Identifier.of(tagI.asString().get()));
 
             if (bypassFilterWhenSavingAndLoading || (filter == null || filter.test(profession))) {
                 get().add(profession);

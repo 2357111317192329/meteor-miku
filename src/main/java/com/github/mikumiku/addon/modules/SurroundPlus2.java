@@ -61,7 +61,7 @@ public class SurroundPlus2 extends BaseModule {
             new BoolSetting.Builder()
                 .name("启用围脚")
                 .description("启用方块围脚模式")
-                .defaultValue(false)
+                .defaultValue(true)
                 .build()
         );
     private final Setting<Keybind> surroundBind = this.sgGeneral
@@ -73,10 +73,9 @@ public class SurroundPlus2 extends BaseModule {
                 .build()
         );
 
-    private final Setting<SurroundType> surroundTypeSetting = sgGeneral.add(new EnumSetting.Builder<SurroundType>()
-        .name("围脚类型")
-        .description("选择围脚的类型")
-        .defaultValue(SurroundType.正常)
+    private final Setting<SurroundType> surroundType = sgGeneral.add(new EnumSetting.Builder<SurroundType>()
+        .name("围脚厚度")
+        .defaultValue(SurroundType.恐惧)
         .build()
     );
     private final Setting<Integer> delaySetting = this.sgGeneral
@@ -246,7 +245,7 @@ public class SurroundPlus2 extends BaseModule {
                 this.sendMsg = true;
             }
 
-            if (this.surroundSetting.get() && mc.player.getInventory().getStack(36 +2).getItem() == Items.ELYTRA
+            if (this.surroundSetting.get() && mc.player.getInventory().getStack(36 + 2).getItem() == Items.ELYTRA
                 && this.closeByElytra.get()) {
                 this.surroundSetting.set(false);
 
@@ -434,7 +433,7 @@ public class SurroundPlus2 extends BaseModule {
             }
 
             if (!this.TopOnly.get()) {
-                switch (this.surroundTypeSetting.get()) {
+                switch (this.surroundType.get()) {
                     case 正常:
                         this.add(pos.add(1, 0, 0), block);
                         this.add(pos.add(-1, 0, 0), block);
@@ -487,7 +486,7 @@ public class SurroundPlus2 extends BaseModule {
         }
 
         if (this.breakCrystalSetting.get()) {
-            if (this.closeByElytra.get() && mc.player.getInventory().getStack(36 +2).getItem() == Items.ELYTRA) {
+            if (this.closeByElytra.get() && mc.player.getInventory().getStack(36 + 2).getItem() == Items.ELYTRA) {
                 return;
             }
 
@@ -610,8 +609,8 @@ public class SurroundPlus2 extends BaseModule {
             && mc.world.getBlockState(blockPos).isReplaceable()
             && mc.world.canPlace(block.getDefaultState(), blockPos, ShapeContext.absent())
             && BaritoneUtil.canPlace(blockPos, true)) {
-            if ((this.surroundTypeSetting.get() == SurroundType.恐惧
-                || this.surroundTypeSetting.get() == SurroundType.害怕)
+            if ((this.surroundType.get() == SurroundType.恐惧
+                || this.surroundType.get() == SurroundType.害怕)
                 && mc.world
                 .getBlockState(blockPos.add(0, -1, 0))
                 .getBlock()

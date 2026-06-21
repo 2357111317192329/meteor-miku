@@ -120,10 +120,10 @@ public class ItemListMapSetting extends Setting<Map<String, List<Item>>> {
         NbtCompound mapTag = Via.getNbtCompound(tag, "value");
         for (String key : mapTag.getKeys()) {
             List<Item> items = new ArrayList<>();
-            NbtList itemList = mapTag.getList(key, NbtElement.STRING_TYPE);
+            NbtList itemList = mapTag.getList(key).orElse(new NbtList());
 
             for (NbtElement tagI : itemList) {
-                Item item = (Item) Registries.ITEM.get(Identifier.of(tagI.asString()));
+                Item item = (Item) Registries.ITEM.get(Identifier.of(tagI.asString().orElse("")));
                 if (bypassFilterWhenSavingAndLoading || filter == null || filter.test(item)) {
                     items.add(item);
                 }

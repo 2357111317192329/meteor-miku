@@ -2,6 +2,7 @@ package com.github.mikumiku.addon;
 
 import com.github.mikumiku.addon.commands.CommandMiku;
 import com.github.mikumiku.addon.hud.HudMiku;
+import com.github.mikumiku.addon.hud.PotCountHud;
 import com.github.mikumiku.addon.modules.*;
 import com.github.mikumiku.addon.modules.sorter.ItemSorterModule;
 import com.github.mikumiku.addon.nerv_printer.modules.MapNamer;
@@ -17,10 +18,6 @@ import meteordevelopment.meteorclient.systems.config.Config;
 import meteordevelopment.meteorclient.systems.hud.Hud;
 import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.utils.player.ChatUtils;
-import net.minecraft.client.MinecraftClient;
-
-import javax.swing.*;
-import java.util.concurrent.CountDownLatch;
 
 @Slf4j
 public class MikuApp {
@@ -82,7 +79,7 @@ public class MikuApp {
         modules.add(new HighwayClearer());
         modules.add(new Criticals());
         modules.add(new MaceCombo());
-        modules.add(new AutoFollowPlayer());
+//        modules.add(new AutoFollowPlayer());
         modules.add(new OneKeyPearl());
         modules.add(new NoJumpDelay());
         modules.add(new Scaffold());
@@ -99,9 +96,12 @@ public class MikuApp {
         modules.add(new ExtendedFirework());
         modules.add(new Phase());
         modules.add(new AutoCrystal());
+        modules.add(new AutoSpray());
 
 //        modules.add(new HeadlessModule(CATEGORY_MIKU_PRO, "投影打印机", "内测中"));
         modules.add(new BestPrinter());
+        modules.add(new AutoElytraHarvester());
+        modules.add(new BaritoneHelperModule());
 
         // 地图画 Modules
 //        Modules.get().add(new CarpetPrinter());
@@ -128,6 +128,7 @@ public class MikuApp {
         Modules.get().add(new ElytraArmorSwitch());
         Modules.get().add(new AutoChorusFruit());
         Modules.get().add(new DeathAutoCommand());
+        modules.add(new HeadlessModule(BaseModule.CATEGORY_MIKU_PRO, "药水显示", "在顶部点击Hud-Edit, 然后右键添加， 添加出来后右键元素可以设置"));
 
 //        modules.add(new HeadlessModule(CATEGORY_MIKU_PRO, "赶路助手", "一键"));
 //        modules.add(new HeadlessModule(CATEGORY_MIKU_MAP, "鱼竿糊脸", "一键"));
@@ -157,7 +158,7 @@ public class MikuApp {
 
         // HUD
         Hud.get().register(HudMiku.INFO);
-        //todo kill aura
+        Hud.get().register(PotCountHud.INFO);
 
         try {
             Config config = Config.get();
@@ -182,81 +183,4 @@ public class MikuApp {
 
     }
 
-    private static void showLoginWindow(MinecraftClient client) {
-        CountDownLatch latch = new CountDownLatch(1);
-
-        SwingUtilities.invokeLater(() -> {
-            JFrame frame = new JFrame("登录到我的  ");
-            frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-            frame.setSize(400, 300);
-            frame.setLocationRelativeTo(null);
-            frame.setResizable(false);
-
-            JPanel panel = new JPanel();
-            panel.setLayout(null);
-
-            JLabel userLabel = new JLabel("用户名:");
-            userLabel.setBounds(50, 50, 80, 25);
-            JTextField userText = new JTextField(20);
-            userText.setBounds(140, 50, 180, 25);
-
-            JLabel passLabel = new JLabel("密码:");
-            passLabel.setBounds(50, 90, 80, 25);
-            JPasswordField passwordText = new JPasswordField(20);
-            passwordText.setBounds(140, 90, 180, 25);
-
-            JButton loginButton = new JButton("登录");
-            loginButton.setBounds(50, 150, 100, 30);
-
-            JButton registerButton = new JButton("注册");
-            registerButton.setBounds(160, 150, 80, 30);
-
-            JButton resetButton = new JButton("重置密码");
-            resetButton.setBounds(250, 150, 100, 30);
-
-            JLabel info = new JLabel("");
-            info.setBounds(50, 200, 300, 25);
-
-            loginButton.addActionListener(e -> {
-                String username = userText.getText();
-                String password = new String(passwordText.getPassword());
-
-                // 这里加入验证逻辑（例如请求服务器）
-                if (username.equals("248781") && password.equals("492033")) {
-                    authenticated = true;
-                    info.setText("登录成功！");
-                    frame.dispose();
-                    latch.countDown();
-                } else {
-                    info.setText("用户名或密码错误");
-                }
-            });
-
-            registerButton.addActionListener(e -> JOptionPane.showMessageDialog(frame, "注册请联系管理员"));
-            resetButton.addActionListener(e -> JOptionPane.showMessageDialog(frame, "重置密码功能未开放"));
-
-            panel.add(userLabel);
-            panel.add(userText);
-            panel.add(passLabel);
-            panel.add(passwordText);
-            panel.add(loginButton);
-            panel.add(registerButton);
-            panel.add(resetButton);
-            panel.add(info);
-
-            frame.add(panel);
-            frame.setVisible(true);
-        });
-
-        try {
-            latch.await(); // 阻塞该线程直到用户登录
-        } catch (InterruptedException e) {
-            throw new RuntimeException(e);
-        }
-
-        if (!authenticated) {
-            System.out.println("[AuthLauncher] 未登录，退出游戏");
-            client.execute(() -> client.scheduleStop()); // 优雅退出
-        }
-    }
 }

@@ -172,7 +172,7 @@ public class EntityList extends BaseModule {
     );
 
     public EntityList() {
-        super("实体列表", "显示实体、玩家、凋落物列表.");
+        super("实体列表Plus", "显示实体、玩家、凋落物列表.");
     }
 
     @Override
