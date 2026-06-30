@@ -1,7 +1,5 @@
 package com.github.mikumiku.addon.auth.security;
 
-import java.util.Map;
-
 /**
  * 验证结果类
  */
@@ -10,7 +8,7 @@ public class AuthResult {
     private final String message;
     private final String data;
 
-    AuthResult(boolean success, String message, String data) {
+    public AuthResult(boolean success, String message, String data) {
         this.success = success;
         this.message = message;
         this.data = data;

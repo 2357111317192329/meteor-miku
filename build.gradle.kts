@@ -319,3 +319,26 @@ interface InjectedExecOps {
 }
 
 val execOps = objects.newInstance<InjectedExecOps>().execOps
+tasks.jar.get().doLast {
+    runAllatori()
+}
+fun runAllatori() {
+    println("Path to allatori.jar should be $rootDir/allatori/allatori.jar")
+    println("Path to allatori.xml configuration file should be $projectDir/allatori.xml")
+    copy {
+        from("$projectDir/allatori.xml")
+        into(getLayout().buildDirectory.get())
+        expand(Pair("inputJar", tasks.jar.get().archiveFile.get()),
+            Pair("outputJar", tasks.jar.get().archiveFile.get()),//using the same name, overwriting input jar
+            Pair("classpathJars", tasks.compileJava.get().classpath.asPath),
+            Pair("logFile", "allatori-log.xml"))
+        rename("allatori.xml", "allatori-expanded.xml")
+    }
+    // 2. 使用 execOps.javaexec 代替原有的 javaexec
+    execOps.javaexec {
+        mainClass.set("com.allatori.Obfuscate")
+        classpath(files("$rootDir/allatori/allatori.jar"))
+        // 顺手把 getLayout().buildDirectory 改为 Gradle 9 推荐的写法
+        args(layout.buildDirectory.file("allatori-expanded.xml").get().asFile.absolutePath)
+    }
+}

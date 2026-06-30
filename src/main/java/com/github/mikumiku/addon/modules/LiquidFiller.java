@@ -66,6 +66,12 @@ public class LiquidFiller extends BaseModule {
         .build()
     );
 
+    private final Setting<Boolean> bub = sgGeneral.add(new BoolSetting.Builder()
+        .name("气泡柱不放")
+        .description("防止意外填珍珠点")
+        .defaultValue(true)
+        .build()
+    );
     private final Setting<Integer> delay = sgGeneral.add(new IntSetting.Builder()
         .name("延迟")
         .description("动作之间的延迟（以游戏刻为单位）。")
@@ -180,14 +186,19 @@ public class LiquidFiller extends BaseModule {
 
             // 检查方块是否为液体源方块并设置为待填充
             Fluid fluid = blockState.getFluidState().getFluid();
+
             if ((placeInLiquids.get() == PlaceIn.Both && (fluid != Fluids.WATER && fluid != Fluids.LAVA))
                 || (placeInLiquids.get() == PlaceIn.Water && fluid != Fluids.WATER)
                 || (placeInLiquids.get() == PlaceIn.Lava && fluid != Fluids.LAVA))
                 return;
 
             // 检查玩家是否可以在该位置放置方块
-            if (!BaritoneUtil.canPlace(blockPos)) return;
-
+            if (!BaritoneUtil.canPlace(blockPos)) {
+                return;
+            }
+            if (bub.get() && blockState.isOf(Blocks.BUBBLE_COLUMN)) {
+                return;
+            }
             // 添加方块
             blocks.add(blockPos.mutableCopy());
         });

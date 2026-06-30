@@ -112,7 +112,7 @@ public class KillAuraMiku extends BaseModule {
         .build()
     );
 
-    private final Setting<Boolean> pauseOnCombat = sgGeneral.add(new BoolSetting.Builder()
+    public final Setting<Boolean> pauseOnCombat = sgGeneral.add(new BoolSetting.Builder()
         .name("暂停Baritone")
         .description("在攻击实体时暂时冻结 Baritone 自动寻路")
         .defaultValue(true)
@@ -120,7 +120,7 @@ public class KillAuraMiku extends BaseModule {
     );
 
     // 目标选择
-    private final Setting<Set<EntityType<?>>> entities = sgTargeting.add(new EntityTypeListSetting.Builder()
+    public final Setting<Set<EntityType<?>>> entities = sgTargeting.add(new EntityTypeListSetting.Builder()
         .name("实体类型")
         .description("要攻击的实体类型")
         .onlyAttackable()

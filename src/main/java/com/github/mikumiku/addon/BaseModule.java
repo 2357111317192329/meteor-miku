@@ -4,6 +4,8 @@ import baritone.api.BaritoneAPI;
 import baritone.api.IBaritone;
 import com.github.mikumiku.addon.mixin.IClientWorld;
 import com.github.mikumiku.addon.modules.MEnum;
+import com.github.mikumiku.addon.security.FlowHelper;
+import meteordevelopment.meteorclient.pathing.IPathManager;
 import meteordevelopment.meteorclient.pathing.NopPathManager;
 import meteordevelopment.meteorclient.pathing.PathManagers;
 import meteordevelopment.meteorclient.systems.modules.Category;
@@ -41,6 +43,9 @@ public abstract class BaseModule extends Module implements MEnum {
 
 
         try {
+            IPathManager pathManager = PathManagers.get();
+            FlowHelper.process("initBaritone");
+
             if (PathManagers.get() instanceof NopPathManager) {
                 //noop
             } else {

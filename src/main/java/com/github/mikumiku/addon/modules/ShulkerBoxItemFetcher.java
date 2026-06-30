@@ -2,7 +2,7 @@ package com.github.mikumiku.addon.modules;
 
 import baritone.api.BaritoneAPI;
 import baritone.api.IBaritone;
-import baritone.api.utils.BetterBlockPos;
+import baritone.api.pathing.goals.GoalBlock;
 import com.github.mikumiku.addon.BaseModule;
 import com.github.mikumiku.addon.util.BagUtil;
 import com.github.mikumiku.addon.util.BaritoneUtil;
@@ -19,6 +19,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.ContainerComponent;
+import net.minecraft.entity.ItemEntity;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -26,10 +27,7 @@ import net.minecraft.item.Items;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.math.*;
 
 public class ShulkerBoxItemFetcher extends BaseModule {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
@@ -127,6 +125,16 @@ public class ShulkerBoxItemFetcher extends BaseModule {
     public static final int MAX_STATE_TIMEOUT = 100; // 5 seconds at 20 TPS
     public boolean hasRotated = false; // Track if we've rotated to look at the shulker box
     public int itemsExtracted = 0; // Track how many items have been extracted
+
+    // Pickup tracking (参照 MassExtractor#tickPickupDrop 的追逐机制)
+    private ItemEntity pickupDrop = null;       // 当前正在追逐的掉落物实体
+    private boolean pickupPathed = false;       // 是否已发出寻路指令
+    private int pickupSettleTicks = 0;          // 等待掉落物落地的 tick 计数
+    private BlockPos pickupGoal = null;         // 上次寻路到的目标方块（用于检测漂移）
+    private int pickupAttempts = 0;             // 总等待 tick 计数（超时上限）
+    private int pickupBefore = 0;               // 打破前背包中潜影盒的数量
+    private static final int PICKUP_SETTLE_TICKS = 20;  // 等掉落物落地最多 1 秒
+    private static final int PICKUP_TIMEOUT_TICKS = 20 * 10; // 10 秒超时放弃
 
     public ShulkerBoxItemFetcher() {
         super("一键补给", "自动从潜影盒中获取指定物品。自动放盒，取物，打盒，捡盒");
@@ -510,7 +518,6 @@ public class ShulkerBoxItemFetcher extends BaseModule {
         if (!hasRotated) {
             lookAtBlock(shulkerPos);
             hasRotated = true;
-            if (logActions.get()) info("转头看向潜影盒: " + shulkerPos.toShortString());
             return; // Wait one tick for rotation to complete
         }
 
@@ -707,54 +714,153 @@ public class ShulkerBoxItemFetcher extends BaseModule {
         }
 
         // Check if the shulker box still exists
-        if (mc.world.getBlockState(shulkerPos).isAir()) {
-            if (logActions.get()) info("潜影盒已经不存在了");
+        Block block = mc.world.getBlockState(shulkerPos).getBlock();
+        if (!(block instanceof ShulkerBoxBlock)) {
+            if (logActions.get()) info("潜影盒已不存在（已被破坏）");
             changeState(State.PICKING_UP_SHULKER);
             baritone.getPathingBehavior().cancelEverything();
             return;
         }
+
+        // 打破前快照背包中潜影盒数量（用于检测拾取成功）
+        if (pickupBefore == 0) {
+            pickupBefore = countShulkersInInventory();
+            if (logActions.get()) dbg("打破前背包潜影盒数量: %d", pickupBefore);
+        }
+
         // Look at the shulker box before breaking
         lookAtBlock(shulkerPos);
 
-        BetterBlockPos betterBlockPos = BetterBlockPos.from(shulkerPos);
-        baritone.getSelectionManager().addSelection(betterBlockPos, betterBlockPos);
-        baritone.getBuilderProcess().clearArea(betterBlockPos, betterBlockPos);
+        // 持续破坏直到方块消失
+        BlockUtils.breakBlock(shulkerPos, true);
 
-        changeState(State.PICKING_UP_SHULKER);
-        if (logActions.get()) info("潜影盒挖掘完成");
-        if (logActions.get()) info("等待拾取潜影盒...");
-
-        // Use the correct packet method to break the block
-//        if (stateTimeout == 0) {
-//            // Send start destroy packet
-//            mc.getNetworkHandler().sendPacket(new PlayerActionC2SPacket(
-//                PlayerActionC2SPacket.Action.START_DESTROY_BLOCK,
-//                shulkerPos,
-//                WalkDirection.UP
-//            ));
-//            if (debugMode.get()) info("发送开始挖掘包: " + shulkerPos.toShortString());
-//        } else if (stateTimeout >= 10) { // Wait a few ticks then send stop packet
-//            // Send stop destroy packet
-//            mc.getNetworkHandler().sendPacket(new PlayerActionC2SPacket(
-//                PlayerActionC2SPacket.Action.STOP_DESTROY_BLOCK,
-//                shulkerPos,
-//                WalkDirection.UP
-//            ));
-//            if (debugMode.get()) info("发送停止挖掘包");
-//
-//        }
-        // Wait between start and stop packets
+        // 不立即切换状态 —— 每 tick 持续调用直到 ShulkerBoxBlock 变为空气
     }
 
     private void pickUpShulkerBox() {
+        int result = tickPickupDrop(shulkerPos);
 
-        // Wait a few ticks for the item to drop and be picked up automatically
-        // Use stateTimeout to wait for a reasonable amount of time
-        if (stateTimeout > 20) { // Wait 1 second (20 ticks)
-            changeState(State.FINISHED);
-            if (logActions.get()) info("拾取等待完成");
+        switch (result) {
+            case 0 -> {
+            } // BUSY — 继续追逐
+            case 1 -> {  // DONE — 已拾取成功
+                if (logActions.get()) info("潜影盒拾取成功");
+                resetPickupState();
+                changeState(State.FINISHED);
+            }
+            case 2 -> {  // GAVE_UP — 超时放弃
+                warning("拾取潜影盒超时 — 放弃追逐");
+                resetPickupState();
+                changeState(State.FINISHED);
+            }
         }
-        // Otherwise stay in this state and wait
+    }
+
+    /**
+     * 单 tick 驱动拾取逻辑，参照 MassExtractor#tickPickupDrop。
+     * 返回值：0=BUSY（仍在追逐），1=DONE（已拾取），2=GAVE_UP（超时放弃）。
+     * 核心机制：定位掉落实体 → 等落地 → 追逐寻路 → 检测漂移重新寻路 → 数量增加即完成。
+     */
+    private int tickPickupDrop(BlockPos breakPos) {
+        // 检测拾取成功：背包中潜影盒数量增加了
+        if (countShulkersInInventory() > pickupBefore) {
+            baritone.getPathingBehavior().cancelEverything();
+            resetPickupState();
+            return 1; // DONE
+        }
+
+        // 超时放弃（~10 秒）
+        if (++pickupAttempts > PICKUP_TIMEOUT_TICKS) {
+            baritone.getPathingBehavior().cancelEverything();
+            resetPickupState();
+            return 2; // GAVE_UP
+        }
+
+        // （重新）获取掉落的潜影盒实体 —— 打碎后可能弹开一格
+        if (pickupDrop == null || !pickupDrop.isAlive() || pickupDrop.isRemoved()) {
+            pickupDrop = nearestShulkerDrop(breakPos);
+            pickupPathed = false;
+            pickupSettleTicks = 0;
+            pickupGoal = null;
+        }
+
+        if (pickupDrop != null) {
+            // 落地等待：新打碎的潜影盒会弹跳，等它落地再追（避免追到过时位置）
+            if (!pickupDrop.isOnGround() && ++pickupSettleTicks < PICKUP_SETTLE_TICKS) {
+                return 0; // BUSY — 还在等落地
+            }
+            // 漂移追踪：掉落物弹到新方块时重新寻路
+            BlockPos cur = pickupDrop.getBlockPos();
+            if (!pickupPathed || !cur.equals(pickupGoal)) {
+                pathToBlock(cur);
+                pickupGoal = cur;
+                pickupPathed = true;
+                if (logActions.get()) dbg("追逐潜影盒掉落物 → %s", cur.toShortString());
+            }
+        } else if (!pickupPathed && breakPos != null) {
+            // 还没找到实体 —— 先走到破坏点
+            pathToBlock(breakPos);
+            pickupPathed = true;
+        }
+
+        return 0; // BUSY
+    }
+
+    /**
+     * 重置拾取追踪状态。
+     */
+    private void resetPickupState() {
+        pickupDrop = null;
+        pickupPathed = false;
+        pickupSettleTicks = 0;
+        pickupGoal = null;
+        pickupAttempts = 0;
+        pickupBefore = 0;
+    }
+
+    /**
+     * 在破坏点附近搜索掉落的潜影盒实体。
+     */
+    private ItemEntity nearestShulkerDrop(BlockPos near) {
+        if (near == null || mc.world == null) return null;
+        ItemEntity best = null;
+        double bestSq = Double.MAX_VALUE;
+        for (ItemEntity e : mc.world.getEntitiesByClass(ItemEntity.class, new Box(near).expand(4),
+            e -> e.isAlive() && isShulkerBoxItem(e.getStack()))) {
+            double d = e.squaredDistanceTo(mc.player);
+            if (d < bestSq) {
+                bestSq = d;
+                best = e;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * 判断物品是否是任意潜影盒。
+     */
+    private boolean isShulkerBoxItem(ItemStack stack) {
+        if (stack.isEmpty()) return false;
+        return stack.getItem() instanceof BlockItem bi && bi.getBlock() instanceof ShulkerBoxBlock;
+    }
+
+    /**
+     * 统计背包中潜影盒的总数量（物品数量，非槽位数）。
+     */
+    private int countShulkersInInventory() {
+        int n = 0;
+        for (int i = 0; i < 36; i++) {
+            ItemStack s = mc.player.getInventory().getStack(i);
+            if (isShulkerBoxItem(s)) n += s.getCount();
+        }
+        return n;
+    }
+
+    /**
+     * 使用 Baritone 寻路到指定方块（精确站在上面），用于拾取掉落物。
+     */
+    private void pathToBlock(BlockPos pos) {
+        baritone.getCustomGoalProcess().setGoalAndPath(new GoalBlock(pos));
     }
 
     private void finishProcess() {
@@ -783,10 +889,10 @@ public class ShulkerBoxItemFetcher extends BaseModule {
         stateTimeout = 0;
         hasRotated = false;
         itemsExtracted = 0;
+        resetPickupState();
 
         baritone.getSelectionManager().removeAllSelections();
         baritone.getPathingBehavior().cancelEverything();
-
     }
 
     private void changeState(State newState) {
@@ -813,8 +919,9 @@ public class ShulkerBoxItemFetcher extends BaseModule {
 //        mc.player.setYaw(yaw);
 //        mc.player.setPitch(pitch);
         Rotations.rotate(yaw, pitch);
-        if (debugMode.get()) {
-            info("转头看向方块: " + pos.toShortString() + " (偏航: " + String.format("%.1f", yaw) + ", 俯仰: " + String.format("%.1f", pitch) + ")");
-        }
+    }
+
+    private void dbg(String fmt, Object... args) {
+        if (debugMode.get()) info(args.length == 0 ? fmt : String.format(fmt, args));
     }
 }

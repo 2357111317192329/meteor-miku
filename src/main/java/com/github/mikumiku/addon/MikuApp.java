@@ -1,6 +1,7 @@
 package com.github.mikumiku.addon;
 
 import com.github.mikumiku.addon.commands.CommandMiku;
+import com.github.mikumiku.addon.hud.ForemanScanHud;
 import com.github.mikumiku.addon.hud.HudMiku;
 import com.github.mikumiku.addon.hud.PotCountHud;
 import com.github.mikumiku.addon.modules.*;
@@ -84,7 +85,9 @@ public class MikuApp {
         modules.add(new NoJumpDelay());
         modules.add(new Scaffold());
         modules.add(new BedrockFinder());
-        modules.add(new ChestplateFly());
+//        modules.add(new ChestplateFly());
+//        Modules.get().add(new ElytraFlyPlusPlus());
+
         modules.add(new UserGuide());
         modules.add(new AutoSlab());
         modules.add(new FishingRodFace());
@@ -121,13 +124,13 @@ public class MikuApp {
 
         Modules.get().add(new Velocity());
         Modules.get().add(new AntiKnockback());
-        Modules.get().add(new ElytraFlyPlusPlus());
         Modules.get().add(new PearlBot());
         Modules.get().add(new DebugModule());
         Modules.get().add(new VillagerTrader());
         Modules.get().add(new ElytraArmorSwitch());
         Modules.get().add(new AutoChorusFruit());
         Modules.get().add(new DeathAutoCommand());
+        Modules.get().add(new MassExtractor());
         modules.add(new HeadlessModule(BaseModule.CATEGORY_MIKU_PRO, "药水显示", "在顶部点击Hud-Edit, 然后右键添加， 添加出来后右键元素可以设置"));
 
 //        modules.add(new HeadlessModule(CATEGORY_MIKU_PRO, "赶路助手", "一键"));
@@ -159,6 +162,7 @@ public class MikuApp {
         // HUD
         Hud.get().register(HudMiku.INFO);
         Hud.get().register(PotCountHud.INFO);
+        Hud.get().register(ForemanScanHud.INFO);
 
         try {
             Config config = Config.get();
