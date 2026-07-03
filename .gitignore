@@ -35,5 +35,3 @@ tmp
 gradle-local.properties
 logs
 log
-src/main/java/com/github/mikumiku/addon/security
-src/main/java/com/github/mikumiku/addon/security/*

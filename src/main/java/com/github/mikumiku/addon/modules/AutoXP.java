@@ -26,7 +26,7 @@ public class AutoXP extends BaseModule {
 
     // 多任务设置
     private final Setting<Boolean> multiTask = sgGeneral.add(new BoolSetting.Builder()
-        .name("多任务")
+        .name("使用物品时也丢")
         .description("在使用物品时也允许丢经验瓶")
         .defaultValue(false)
         .build());
@@ -51,7 +51,7 @@ public class AutoXP extends BaseModule {
 
     // 耐久度检查
     private final Setting<Boolean> durabilityCheck = sgGeneral.add(new BoolSetting.Builder()
-        .name("耐久度检查")
+        .name("满耐久禁用")
         .description("检查装备和手持物品的耐久度，如果满耐久则自动禁用")
         .defaultValue(true)
         .build());

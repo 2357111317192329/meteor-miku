@@ -3,13 +3,14 @@ package com.github.mikumiku.addon;
 import baritone.api.BaritoneAPI;
 import baritone.api.IBaritone;
 import com.github.mikumiku.addon.mixin.IClientWorld;
+import com.github.mikumiku.addon.modules.AutoSM;
 import com.github.mikumiku.addon.modules.MEnum;
-import com.github.mikumiku.addon.security.FlowHelper;
 import meteordevelopment.meteorclient.pathing.IPathManager;
 import meteordevelopment.meteorclient.pathing.NopPathManager;
 import meteordevelopment.meteorclient.pathing.PathManagers;
 import meteordevelopment.meteorclient.systems.modules.Category;
 import meteordevelopment.meteorclient.systems.modules.Module;
+import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.utils.player.ChatUtils;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.PendingUpdateManager;
@@ -44,7 +45,6 @@ public abstract class BaseModule extends Module implements MEnum {
 
         try {
             IPathManager pathManager = PathManagers.get();
-            FlowHelper.process("initBaritone");
 
             if (PathManagers.get() instanceof NopPathManager) {
                 //noop
@@ -69,17 +69,17 @@ public abstract class BaseModule extends Module implements MEnum {
         }
         initBaritone();
         initMni();
-//        try {
-//
-//            AutoSM sm = Modules.get().get(AutoSM.class);
-//            if (sm.auto.get()) {
-//                if (!sm.isActive()) {
-//                    sm.toggle();
-//                }
-//            }
-//        } catch (Exception e) {
-//
-//        }
+        try {
+
+            AutoSM sm = Modules.get().get(AutoSM.class);
+            if (sm.auto.get()) {
+                if (!sm.isActive()) {
+                    sm.toggle();
+                }
+            }
+        } catch (Exception e) {
+
+        }
     }
 
     private void initMinihud() {
