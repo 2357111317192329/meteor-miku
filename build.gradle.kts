@@ -196,30 +196,45 @@ tasks.withType<Jar> {
 
 // 在编译前生成版本特定类
 tasks.register("prepareVersionSpecificSources") {
-    doLast {
-        val utilDir = file("src/main/java/com/github/mikumiku/addon/util")
-        utilDir.mkdirs()
+    // 1. 在設定期（doLast 外部）提取腳本變數並解析檔案路徑
+    val mcVersion = currentMcVersion
+    val utilDir = layout.projectDirectory.dir("src/main/java/com/github/mikumiku/addon/util").asFile
 
-        val sourceDir = when (currentMcVersion) {
-            "1.21.1" -> file("src/main/java/com/github/mikumiku/addon/v1211")
-            "1.21.4" -> file("src/main/java/com/github/mikumiku/addon/v1214")
-            "1.21.8" -> file("src/main/java/com/github/mikumiku/addon/v1218")
-            "1.21.11" -> file("src/main/java/com/github/mikumiku/addon/v12111")
-            else -> throw GradleException("Unsupported version: $currentMcVersion")
+    val sourceDirPath = when (mcVersion) {
+        "1.21.1" -> "src/main/java/com/github/mikumiku/addon/v1211"
+        "1.21.4" -> "src/main/java/com/github/mikumiku/addon/v1214"
+        "1.21.8" -> "src/main/java/com/github/mikumiku/addon/v1218"
+        "1.21.11" -> "src/main/java/com/github/mikumiku/addon/v12111"
+        else -> null
+    }
+    val sourceDir = sourceDirPath?.let { layout.projectDirectory.dir(it).asFile }
+
+    // 宣告輸入與輸出（好習慣：讓 Gradle 知道這個 Task 的檔案依賴，避免快取失效或順序錯亂）
+    if (sourceDir != null && sourceDir.exists()) {
+        inputs.dir(sourceDir)
+    }
+    outputs.dir(utilDir)
+
+    // 2. doLast 內部只使用上面宣告的純 Java File 與 String 區域變數，完全不碰 project 或腳本
+    doLast {
+        if (sourceDir == null) {
+            throw GradleException("Unsupported version: $mcVersion")
         }
 
+        utilDir.mkdirs()
+
         if (sourceDir.exists() && sourceDir.isDirectory) {
-            // 递归复制所有文件
+            // 遞迴複製所有檔案
             sourceDir.walkTopDown().forEach { sourceFile ->
                 if (sourceFile.isFile && sourceFile.extension == "java") {
-                    // 计算相对路径以保持目录结构
+                    // 計算相對路徑以保持目錄結構
                     val relativePath = sourceFile.relativeTo(sourceDir)
                     val targetFile = File(utilDir, relativePath.path)
 
-                    // 确保目标目录存在
+                    // 確保目標目錄存在
                     targetFile.parentFile.mkdirs()
 
-                    // 读取源文件内容并处理package声明
+                    // 讀取原始檔內容並處理 package 宣告
                     val content = sourceFile.readText()
                         .replace("package com.github.mikumiku.addon.v1211;", "package com.github.mikumiku.addon.util;")
                         .replace("package com.github.mikumiku.addon.v1214;", "package com.github.mikumiku.addon.util;")
