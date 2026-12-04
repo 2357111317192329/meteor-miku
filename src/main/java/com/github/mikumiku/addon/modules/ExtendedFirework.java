@@ -23,7 +23,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * 延长烟花助推时间的 Meteor 模块
  * 原理：拦截烟花销毁与 Pong 包，让客户端保持烟花存在
- * super("烟花延长", "延长烟花持续时间");
+ * <p>
+ * 已经被 grim 干掉 无法使用
  */
 public class ExtendedFirework extends BaseModule {
     private final List<CommonPongC2SPacket> packetList = new CopyOnWriteArrayList<>();

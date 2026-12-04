@@ -297,7 +297,10 @@ public class MikuUtil {
             // 下界合金
             Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS,
             // 乌龟壳（也算头盔）
-            Items.TURTLE_HELMET
+            Items.TURTLE_HELMET,
+            // 义体（也算头盔）
+            Items.PLAYER_HEAD,
+            Items.ELYTRA
         ).contains(item)) {
             // 是任意剑
 

@@ -128,6 +128,9 @@ public class Phase extends BaseModule {
     @EventHandler
     private void onCollisionShape(CollisionShapeEvent event) {
         if (mc.player == null) return;
+        if (!this.isActive()) {
+            return;
+        }
 
         switch (mode.get()) {
             case Normal -> {

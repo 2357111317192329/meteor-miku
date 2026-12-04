@@ -99,7 +99,7 @@ public class AutoSlab extends BaseModule {
     /**
      * 位置缓存管理器，防止短时间重复放置
      */
-    private final PositionCache positionCache = new PositionCache(1000L);
+    private final PositionCache positionCache = new PositionCache(500L);
 
     public AutoSlab() {
         super(CATEGORY_MIKU_BUILD, "铺半砖+", "自动放置半砖/活板门/铁轨/按钮/地毯, 只会铺一层， 用来防刷怪");

@@ -48,34 +48,33 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
-import java.util.function.Predicate;
 
 /**
- * Foreman MassExtractor — AFK bulk single-block miner for anarchy servers (Minecraft 1.21.4).
+ * Foreman MassExtractor —— 面向无政府（anarchy）服务器的 AFK 批量单方块挖掘机（Minecraft 1.21.4）。
  * <p>
- * Design goals:
- * - Never lock up. A flat finite-state machine drives everything; any unexpected
- * condition transitions to a safe PAUSED state instead of stalling.
- * - Mining is STOCK Baritone's BuilderProcess.clearArea quarry, run one small sub-box at a
- * time (each chunk is split into clear-box-size cells so the bot repositions often and walks
- * back over its drops to collect them) and walked outward in a spiral. clearArea is box-confined
- * and breaks the nearest
- * block first, so it can't wander to a distant target and skips the per-tick visibility
- * raytrace that overwhelms MineProcess on abundant blocks (deepslate/stone). No patched
- * Baritone fork is required — any Baritone (incl. Meteor's bundled one) works.
- * - When the inventory fills, run a storage cycle: place ender chest, pull an
- * empty shulker, fill it, recover it, store it back, restock the pickaxe, then
- * recover the ender chest and resume.
+ * 设计目标：
+ * - 永不卡死。一切由一个扁平的有限状态机驱动；任何意外状况都会转入安全的
+ * PAUSED 状态，而不是原地停滞。
+ * - 挖矿本体是原版 Baritone 的 BuilderProcess.clearArea 采石场，每次只运行一个小子区域
+ * （每个区块被划分为 clear-box-size 大小的单元格，机器人因此频繁换位、走回自己的
+ * 掉落物上方收集它们），并以螺旋方式向外推进。clearArea 被框定在方框内且总是先破坏最近
+ * 的方块，
+ * 因此它不会跑去挖遥远的目标，还跳过了 MineProcess 在富集方块（深板岩/石头）上
+ * 不堪重负的逐刻可见性射线检测。无需任何魔改版
+ * Baritone——任何 Baritone（包括 Meteor 自带的那个）都能工作。
+ * - 背包装满时执行一次存储循环：放置末影箱、取出一个
+ * 空潜影盒、把它装满、收回、存回末影箱、补充镐子，然后
+ * 收回末影箱并继续挖矿。
  * <p>
- * DESYNC SAFETY: every packet-generating action (drop, hotbar swap, block place,
- * container open/close, slot shift-move, block break) happens on its OWN tick and is
- * followed by an {@code action-delay} wait. Nothing fires multiple packets in a single
- * tick. This is what keeps the bot from outrunning the server on a high-ping anarchy
- * connection (2b2t etc.), where a burst of same-tick packets desyncs client and server.
+ * 防脱机安全（DESYNC SAFETY）：每一个会产生数据包的动作（丢弃物品、快捷栏切换、放置方块、
+ * 打开/关闭容器、槽位转移、破坏方块）都发生在自己独立的刻上，随后是
+ * {@code action-delay} 等待。绝不在单个刻内连发多个数据包。
+ * 正是这一点防止机器人在高延迟的无政府服务器连接
+ * （2b2t 等）上跑得比服务器快——同刻的数据包爆发会导致客户端与服务端脱机。
  */
 public class MassExtractor extends BaseModule {
     /**
-     * SLF4J logger — debug output lands in the game's latest.log under "(Foreman)".
+     * SLF4J 日志器——调试输出会以 "(Foreman)" 前缀写入游戏的 latest.log。
      */
     private static final Logger LOG = LoggerFactory.getLogger("采矿");
 
@@ -88,7 +87,7 @@ public class MassExtractor extends BaseModule {
     private final SettingGroup sgCave = settings.createGroup("洞穴处理");
     private final SettingGroup sgRender = settings.createGroup("渲染");
 
-    // ---------------- Settings ----------------
+    // ---------------- 设置 ----------------
 
     private final Setting<List<Block>> mineBlocks = sgGeneral.add(new BlockListSetting.Builder()
         .name("目标方块")
@@ -107,8 +106,19 @@ public class MassExtractor extends BaseModule {
     private final Setting<List<Item>> keepInventoryItems = sgGeneral.add(new ItemListSetting.Builder()
         .name("背包保留物品")
         .description("需要保留“背包”的物品。")
-        .defaultValue(List.of(Items.TOTEM_OF_UNDYING,
-            Items.FIREWORK_ROCKET, Items.ENDER_CHEST, Items.ENDER_PEARL, Items.END_CRYSTAL))
+        .defaultValue(List.of(
+            Items.TOTEM_OF_UNDYING, Items.GOLDEN_APPLE, Items.GOLDEN_CARROT,
+            Items.FIREWORK_ROCKET, Items.ENDER_CHEST, Items.ENDER_PEARL, Items.END_CRYSTAL,
+            // 鞘翅 + 钻石装备（防具/工具/武器）
+            Items.ELYTRA,
+            Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS,
+            Items.DIAMOND_SWORD,
+            Items.DIAMOND_PICKAXE, Items.DIAMOND_AXE, Items.DIAMOND_SHOVEL, Items.DIAMOND_HOE,
+            // 下界合金装备（防具/工具/武器）
+            Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS,
+            Items.NETHERITE_SWORD,
+            Items.NETHERITE_PICKAXE, Items.NETHERITE_AXE, Items.NETHERITE_SHOVEL, Items.NETHERITE_HOE
+        ))
         .build()
     );
 
@@ -186,7 +196,7 @@ public class MassExtractor extends BaseModule {
         .build()
     );
 
-    // ----- Area -----
+    // ----- 区域 -----
 
     private final Setting<Boolean> limitArea = sgArea.add(new BoolSetting.Builder()
         .name("限制区域")
@@ -232,7 +242,7 @@ public class MassExtractor extends BaseModule {
     private final Setting<Integer> areaLayerHeight = sgArea.add(new IntSetting.Builder()
         .name("分层高度")
         .description("仅限限制区域模式。以指定的方块高度为一层，自上而下逐层挖掘区域：机器人在降到下一层之前，会先横扫清理整个区域当前高度的切片（从一角到另一角）——从而绝不会出现某一列被挖穿到地底，而其他地方原封不动的情况。1 = 每次在全区域剥离一层方块（表面最平整 + 拾取效率最高，但走路最多）。设为 2 或更高时，在每一层切片内，机器人会就地自上而下挖掘最近的方块柱（你指定的高度），然后再走向下一列，而不是扁平扫荡——全区域横扫次数减少（速度更快），但移动前会深挖对应高度。将其设置为整个 Y 轴差值 (maxY-minY+1) 即可就地一挖到底。无限区域模式无法预先横扫无限的顶部，因此始终执行单区块全高清理。")
-        .defaultValue(1)
+        .defaultValue(2)
         .min(1).max(64).sliderRange(1, 32)
         .visible(limitArea::get)
         .build()
@@ -292,11 +302,10 @@ public class MassExtractor extends BaseModule {
         .build()
     );
 
-    // ----- Deposit chests (optional) -----
-    // All OFF by default: with deposit-target = EnderChest the whole storage cycle is exactly the
-    // original (fill shulkers into the ender chest you carry, stop when it's full). Set a chest mode to
-    // also send filled shulkers to fixed double chests at your base and (optionally) restock empties
-    // there for near-unlimited runs.
+    // ----- 物资存放箱（可选） -----
+    // 默认全部关闭：当存放目标为 EnderChest（末影箱）时，整个存储循环与最初版本完全一致
+    // （把潜影盒装进随身携带的末影箱，塞满即停）。设置一种箱子模式后，还会将满载的
+    // 潜影盒送往基地固定的双箱，并可（可选）在那里补货空盒，实现近乎无限的挂机。
 
     private final Setting<DepositTarget> depositTarget = sgDeposit.add(new EnumSetting.Builder<DepositTarget>()
         .name("物资存放目标")
@@ -320,9 +329,8 @@ public class MassExtractor extends BaseModule {
         .build()
     );
 
-    // (No "deposit after N shulkers" setting: the ender chest is the field buffer, so a trip happens once
-    // it runs out of empty shulkers — i.e. the batch size is however many empty shulkers you keep stocked
-    // in it / refill per trip. See 'empties-per-trip'.)
+    // （没有“存满 N 个潜影盒后再出发”的设置：末影箱本身就是野外缓冲区，所以只要里面的空潜影盒耗尽就会触发行程
+    // ——也就是说，单次批量大小取决于你在末影箱里囤了多少空潜影盒 / 每次行程补多少个。参见“单次行程补盒数”。）
 
     private final Setting<Boolean> refillEmpties = sgDeposit.add(new BoolSetting.Builder()
         .name("补充空潜影盒")
@@ -488,15 +496,14 @@ public class MassExtractor extends BaseModule {
         .build()
     );
 
-    // ----- Cave handling -----
-    // Caves at deepslate depth leave the box full of air pockets/caverns. clearArea skips the air
-    // (nothing to break) but Baritone's conservative fall defaults make it REFUSE to drop down to the
-    // solid blocks around a cavern, so it detours forever or gives up (and our 30s stall-skip then
-    // abandons the chunk with blocks left). With good armour + totems you can safely relax those
-    // limits. These are pushed to STOCK Baritone while the module is active and RESTORED on deactivate,
-    // so they never leak into your manual Baritone use. Lava is NEVER walked/fallen into (lava landings
-    // stay cost-infinity and 'assume-walk-on-lava' is forced off), and falling-block (sand/gravel)
-    // cascade avoidance is left at Baritone's safe default.
+    // ----- 洞穴处理 -----
+    // 深板岩层深度的洞穴会让清理区域内布满气腔/洞窟。clearArea 会跳过空气（没东西可挖），
+    // 但 Baritone 保守的下落默认值会使它拒绝跳到洞窟周围的实心方块上，于是永远绕路或者干脆放弃
+    // （随后我们的 30 秒停滞跳过机制会把还有剩余方块的区块整个抛弃）。只要有好装备加不死图腾，
+    // 就可以安全地放宽这些限制。这些参数仅在模块激活时推送给原版 Baritone，并在停用时恢复原值，
+    // 因此绝不会泄漏到你手动使用 Baritone 的场合。岩浆绝对禁止踏入/跳入（岩浆落点始终保持
+    // 无限高成本，且强制关闭 'assume-walk-on-lava'），而重力方块（沙子/沙砾）连锁塌落的规避
+    // 则保留 Baritone 的安全默认值。
 
     private final Setting<Boolean> caveHandling = sgCave.add(new BoolSetting.Builder()
         .name("洞穴处理")
@@ -546,7 +553,7 @@ public class MassExtractor extends BaseModule {
         .build()
     );
 
-    // ----- Rendering -----
+    // ----- 渲染 -----
 
     private final Setting<Boolean> renderArea = sgRender.add(new BoolSetting.Builder()
         .name("渲染选区")
@@ -583,231 +590,231 @@ public class MassExtractor extends BaseModule {
     // ---------------- State ----------------
 
     private enum State {
-        SELECT,            // CornerSelect mode: waiting for the player to mark two corners
-        MINING,            // Baritone is mining target blocks
-        COLLECT,           // vacuum pass: walk over the just-cleared sub-box's drops before the next box
-        UNSTICK,           // manual-break assist: hold a break on a block Baritone stalled on, then resume
-        CLEAR_AREA,        // mine a small pocket so the echest + shulker both have room
-        PLACE_ECHEST,      // place the ender chest (multi-step)
-        ECHEST_TAKE,       // open echest, restock pickaxe, pull an empty shulker (multi-step)
-        PLACE_SHULKER,     // place the empty shulker (multi-step)
-        SHULKER_FILL,      // open shulker, dump target stacks one per tick (multi-step)
-        BREAK_SHULKER,     // break the filled shulker to pick it up
-        PICKUP_SHULKER,    // chase + collect the broken filled shulker before reopening the echest
-        ECHEST_STORE,      // reopen echest, store the filled shulker one per tick (multi-step)
-        BREAK_ECHEST,      // break the echest to pick it back up
-        RESTOCK,           // tool-shulker restock cycle (driven by an inner RestockPhase FSM)
-        FOOD_RESTOCK,      // food-shulker restock cycle (driven by an inner FoodPhase FSM)
-        DEPOSIT,           // travel to a marked chest, deposit filled shulkers, refill empties (DepositPhase FSM)
-        PAUSED,            // hazard / waiting
-        DONE               // ender chest full of filled shulkers
+        SELECT,            // 手动选对角模式：等待玩家标记两个角落
+        MINING,            // Baritone 正在挖掘目标方块
+        COLLECT,           // 吸尘清扫：在前往下一个子区域前，走过去捡起刚清空区域的掉落物
+        UNSTICK,           // 手动破坏辅助：对 Baritone 卡住的方块按住挖掘，然后恢复
+        CLEAR_AREA,        // 挖出一小块空间，让末影箱和潜影盒都有地方放
+        PLACE_ECHEST,      // 放置末影箱（多步骤）
+        ECHEST_TAKE,       // 打开末影箱、补充镐子、取出一个空潜影盒（多步骤）
+        PLACE_SHULKER,     // 放置空潜影盒（多步骤）
+        SHULKER_FILL,      // 打开潜影盒，每刻倒入一组目标物品（多步骤）
+        BREAK_SHULKER,     // 敲掉装满的潜影盒以拾取它
+        PICKUP_SHULKER,    // 在重新打开末影箱之前，追上并捡起敲掉的满载潜影盒
+        ECHEST_STORE,      // 重新打开末影箱，每刻存入一组装满的潜影盒（多步骤）
+        BREAK_ECHEST,      // 敲掉末影箱以收回它
+        RESTOCK,           // 工具潜影盒补充循环（由内嵌 RestockPhase 状态机驱动）
+        FOOD_RESTOCK,      // 食物潜影盒补充循环（由内嵌 FoodPhase 状态机驱动）
+        DEPOSIT,           // 前往标记的箱子、卸下满载潜影盒、补货空盒（DepositPhase 状态机）
+        PAUSED,            // 遇险 / 等待中
+        DONE               // 末影箱已装满满载的潜影盒
     }
 
     /**
-     * Result of one sub-step of a placement sequence.
+     * 放置序列中单个子步骤的结果。
      */
     private enum Place {BUSY, DONE, FAILED}
 
     /**
-     * Sub-phases of the tool-shulker restock cycle (the {@link State#RESTOCK} state). Pull a fresh tool
-     * from a tool-shulker stored in the ender chest, then put the shulker back: place echest → open →
-     * take tool-shulker → close → place shulker → open → take tool → close → break shulker → reopen
-     * echest → return shulker → close → break echest → done.
+     * 工具潜影盒补充循环（{@link State#RESTOCK} 状态）的各子相位。从存放于末影箱内的工具潜影盒中
+     * 取出一把新工具，然后把潜影盒放回去：放置末影箱 → 打开 →
+     * 取出工具盒 → 关闭 → 放置潜影盒 → 打开 → 取出工具 → 关闭 → 敲掉潜影盒 → 重新打开
+     * 末影箱 → 放回潜影盒 → 关闭 → 敲掉末影箱 → 完成。
      */
     private enum RestockPhase {
-        PLACE_ECHEST,   // place the ender chest
-        OPEN_ECHEST,    // open it
-        TAKE_SHULKER,   // pull the tool-shulker into the hotbar
-        CLOSE_ECHEST,   // close the chest
-        PLACE_SHULKER,  // place the tool-shulker
-        OPEN_SHULKER,   // open it
-        TAKE_TOOL,      // grab a fresh tool into the hotbar
-        STOW_TOOL,      // put the worn (not broken) tool(s) back into the shulker
-        CLOSE_SHULKER,  // close it
-        BREAK_SHULKER,  // break the tool-shulker (drops with its remaining + stowed tools)
-        PICKUP_SHULKER, // wait until the dropped tool-shulker is collected
-        REOPEN_ECHEST,  // reopen the ender chest
-        RETURN_SHULKER, // put the tool-shulker back in the chest
-        CLOSE_ECHEST2,  // close the chest
-        BREAK_ECHEST,   // break + collect the ender chest
-        DONE            // resume mining (or pause, if the cycle aborted)
+        PLACE_ECHEST,   // 放置末影箱
+        OPEN_ECHEST,    // 打开它
+        TAKE_SHULKER,   // 把工具潜影盒拉进快捷栏
+        CLOSE_ECHEST,   // 关闭箱子
+        PLACE_SHULKER,  // 放置工具潜影盒
+        OPEN_SHULKER,   // 打开它
+        TAKE_TOOL,      // 把一把新工具抓进快捷栏
+        STOW_TOOL,      // 把磨损（未损坏）的工具放回潜影盒
+        CLOSE_SHULKER,  // 关闭它
+        BREAK_SHULKER,  // 敲掉工具潜影盒（掉落时带着剩余 + 存回的工具）
+        PICKUP_SHULKER, // 等待掉落的工具潜影盒被收集
+        REOPEN_ECHEST,  // 重新打开末影箱
+        RETURN_SHULKER, // 把工具潜影盒放回箱子
+        CLOSE_ECHEST2,  // 关闭箱子
+        BREAK_ECHEST,   // 敲掉并收回末影箱
+        DONE            // 继续挖矿（若循环中止则转入暂停）
     }
 
     /**
-     * Sub-phases of the food-shulker restock cycle (the {@link State#FOOD_RESTOCK} state). Mirrors the
-     * tool-shulker cycle: crack a food-shulker kept in the ender chest, take food (by preference order),
-     * put the shulker back, recover the echest. place echest → open → take food-shulker → close → place
-     * shulker → open → take food → close → break shulker → reopen echest → return shulker → close → break
-     * echest → done. Every world/container action is one packet on its own tick + action-delay, and the
-     * break/pickup uses the shared settle → chase → confirm tracker, exactly like the tool cycle.
+     * 食物潜影盒补充循环（{@link State#FOOD_RESTOCK} 状态）的各子相位。与工具潜影盒循环如出一辙：
+     * 撬开存放于末影箱内的食物潜影盒，按优先级顺序取出食物，放回潜影盒，收回末影箱。
+     * 放置末影箱 → 打开 → 取出食物盒 → 关闭 → 放置
+     * 潜影盒 → 打开 → 取出食物 → 关闭 → 敲掉潜影盒 → 重新打开末影箱 → 放回潜影盒 → 关闭 → 敲掉
+     * 末影箱 → 完成。每个世界/容器动作都是在独立刻上发出的单个数据包 + 动作延迟，
+     * 且破坏/拾取使用共享的“沉降 → 追赶 → 确认”跟踪器，与工具循环完全一致。
      */
     private enum FoodPhase {
-        PLACE_ECHEST,   // place the ender chest
-        OPEN_ECHEST,    // open it
-        TAKE_SHULKER,   // pull the food-shulker into the hotbar
-        CLOSE_ECHEST,   // close the chest
-        PLACE_SHULKER,  // place the food-shulker
-        OPEN_SHULKER,   // open it
-        TAKE_FOOD,      // grab food (by preference order) up to the restock count
-        CLOSE_SHULKER,  // close it
-        BREAK_SHULKER,  // break the food-shulker (drops with its remaining food)
-        PICKUP_SHULKER, // wait until the dropped food-shulker is collected
-        REOPEN_ECHEST,  // reopen the ender chest
-        RETURN_SHULKER, // put the food-shulker back in the chest
-        CLOSE_ECHEST2,  // close the chest
-        BREAK_ECHEST,   // break + collect the ender chest
-        DONE            // resume mining
+        PLACE_ECHEST,   // 放置末影箱
+        OPEN_ECHEST,    // 打开它
+        TAKE_SHULKER,   // 把食物潜影盒拉进快捷栏
+        CLOSE_ECHEST,   // 关闭箱子
+        PLACE_SHULKER,  // 放置食物潜影盒
+        OPEN_SHULKER,   // 打开它
+        TAKE_FOOD,      // 按优先级顺序抓取食物，直到补足数量
+        CLOSE_SHULKER,  // 关闭它
+        BREAK_SHULKER,  // 敲掉食物潜影盒（掉落时带着剩余的食物）
+        PICKUP_SHULKER, // 等待掉落的食物潜影盒被收集
+        REOPEN_ECHEST,  // 重新打开末影箱
+        RETURN_SHULKER, // 把食物潜影盒放回箱子
+        CLOSE_ECHEST2,  // 关闭箱子
+        BREAK_ECHEST,   // 敲掉并收回末影箱
+        DONE            // 继续挖矿
     }
 
     /**
-     * Which tool the restock pulls. Auto = derive from the target blocks' mineable tag.
+     * 补充循环要提取哪种工具。Auto（自动）= 根据目标方块的可挖掘标签推导。
      */
     public enum ToolType {Auto, Pickaxe, Shovel, Axe, Hoe}
 
     /**
-     * How a finite mining area is defined when {@code limit-area} is on.
+     * 当 {@code limit-area} 开启时，有限挖矿区域的定义方式。
      */
     public enum AreaMode {ChunksFromStart, CornerSelect}
 
     /**
-     * Where the ChunksFromStart box sits relative to the activation chunk.
+     * ChunksFromStart 选区框相对于激活时所在区块的位置。
      */
     public enum AreaAnchor {Center, Corner}
 
     /**
-     * Where filled shulkers are sent. See {@code deposit-target}.
+     * 满载潜影盒的最终归宿。参见 {@code deposit-target}。
      */
     public enum DepositTarget {EnderChest, DepositChests, EnderChestThenChests}
 
     /**
-     * Sub-phases of a deposit trip (the {@link State#DEPOSIT} state). The filled shulkers live in the
-     * ender chest (the field buffer) and STAY there until the bot is standing at the deposit chest — so a
-     * death on the way to base never strands the haul (it's in the global ender chest, not the bot's
-     * inventory). Order: walk to the nearest deposit chest with a clean inventory → at the chest, EXTRACT
-     * the filled loot shulkers out of the echest (place echest → open → pull → break) → dump them into the
-     * deposit chest → (if refilling) walk to the nearest, separate, supply chest and take ONLY as many
-     * empties as will fit in the echest → STOCK those empties straight into the echest → back to mining.
+     * 一次存放行程的各子相位（{@link State#DEPOSIT} 状态）。满载的潜影盒存放在
+     * 末影箱（野外缓冲区）里，并且一直待在那里，直到机器人站在存放箱前——因此
+     * 在返回基地途中死亡也绝不会让整批物资滞留荒野（它们在全球共享的末影箱里，
+     * 而不是机器人的背包中）。流程：以干净的背包走向最近的存放箱 → 到达箱子后，
+     * 从末影箱中取出满载的战利品盒（放置末影箱 → 打开 → 拉出 → 敲掉）→ 把它们倾倒进
+     * 存放箱 → （若开启补充）走向最近的、独立的补给箱，只取末影箱装得下数量的空盒 →
+     * 把这些空盒直接存入末影箱 → 回去继续挖矿。
      */
     private enum DepositPhase {
-        PATH_TO_DEPOSIT,                                             // walk to the deposit chest (inv clean; filled stay safe in the echest)
-        PULL_PLACE, PULL_OPEN, PULL_FILLED, PULL_CLOSE, PULL_BREAK,  // at the chest: extract the filled loot shulkers out of the echest
-        OPEN_DEPOSIT, DEPOSIT_FILLED, CLOSE_DEPOSIT,                 // dump them into the deposit chest
-        PATH_TO_SUPPLY, OPEN_SUPPLY, TAKE_EMPTIES, CLOSE_SUPPLY,     // refill empties (only as many as fit in the echest)
-        STOCK_PLACE, STOCK_OPEN, STOCK_EMPTIES, STOCK_CLOSE, STOCK_BREAK, // put those empties into the ender chest
+        PATH_TO_DEPOSIT,                                             // 走向存放箱（背包干净；满盒安全地留在末影箱里）
+        PULL_PLACE, PULL_OPEN, PULL_FILLED, PULL_CLOSE, PULL_BREAK,  // 在箱子处：从末影箱中取出满载的战利品盒
+        OPEN_DEPOSIT, DEPOSIT_FILLED, CLOSE_DEPOSIT,                 // 把它们倾倒进存放箱
+        PATH_TO_SUPPLY, OPEN_SUPPLY, TAKE_EMPTIES, CLOSE_SUPPLY,     // 补货空盒（只取末影箱装得下的数量）
+        STOCK_PLACE, STOCK_OPEN, STOCK_EMPTIES, STOCK_CLOSE, STOCK_BREAK, // 把这些空盒存入末影箱
         DONE
     }
 
     private State state = State.MINING;
-    private int step = 0;                   // sub-step within the current state
-    private int attempts = 0;               // retry/timeout counter within a sub-step
-    private int timer = 0;                  // counts down between actions
-    private BlockPos placedEchest = null;   // where we placed the ender chest this cycle
-    private BlockPos placedShulker = null;  // where we placed the shulker this cycle
-    private BlockPos pendingPlace = null;   // chosen spot mid-placement (between sub-steps)
-    private String placeFail = "";          // why the last tickPlace returned FAILED (for the pause message)
-    private final java.util.Set<BlockPos> placeTried = new java.util.HashSet<>(); // spots a place packet failed on this attempt
-    private String doneReason = "storage full"; // why the DONE state was entered (for the message/action)
+    private int step = 0;                   // 当前状态内的子步骤
+    private int attempts = 0;               // 子步骤内的重试/超时计数器
+    private int timer = 0;                  // 动作之间的倒计时
+    private BlockPos placedEchest = null;   // 本循环放置末影箱的位置
+    private BlockPos placedShulker = null;  // 本循环放置潜影盒的位置
+    private BlockPos pendingPlace = null;   // 放置过程中选定的位置（子步骤之间）
+    private String placeFail = "";          // 上一次 tickPlace 返回 FAILED 的原因（用于暂停消息）
+    private final java.util.Set<BlockPos> placeTried = new java.util.HashSet<>(); // 本次尝试中放置数据包失败过的位置
+    private String doneReason = "存储空间已满"; // 进入 DONE 状态的原因（用于消息/动作）
     private IBaritone baritone;
     private final java.util.Random random = new java.util.Random();
-    // Baritone settings we changed this run -> their original values, restored on deactivate.
+    // 本次运行中我们修改过的 Baritone 设置 -> 原始值，停用时恢复。
     private final java.util.Map<String, Object> savedBaritone = new java.util.HashMap<>();
 
-    // Tool-fight auto-heal (see 'stop-tool-fight'): two tool-selectors (Baritone auto-tool vs Meteor
-    // AutoTool) can flip the selected hotbar slot every tick, cancelling every break. We sample the selected
-    // slot each mining tick; if it changes too many times within a 1s window it's a thrash, and we push
-    // Baritone autotool=false ONCE (restored on deactivate) to leave a single selector in charge.
+    // 工具冲突自动修复（见“叫停工具拔河”）：两个工具选择器（Baritone 自动工具 vs Meteor
+    // AutoTool）可能每刻都在翻转快捷栏选中槽位，取消每一次破坏。我们在每个挖矿刻采样
+    // 选中的槽位；如果它在 1 秒窗口内变化太多次即为拔河，此时只推送一次
+    // Baritone autotool=false（停用时恢复），让单一选择器掌权。
     private int selSlotPrev = -1;
     private int toolSwitchCount = 0;
     private int toolWindowTicks = 0;
     private boolean baritoneAutoToolSuppressed = false;
-    private static final int TOOL_FIGHT_SWITCHES = 10;  // >= this many selected-slot changes within the window = a fight
-    private static final int TOOL_FIGHT_WINDOW = 20;     // 1s sampling window
+    private static final int TOOL_FIGHT_SWITCHES = 10;  // 窗口内选中槽位变化达到此次数 = 判定为冲突
+    private static final int TOOL_FIGHT_WINDOW = 20;     // 1 秒采样窗口
     private static final Direction[] HORIZONTAL = {Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
 
-    // Outward chunk spiral (chunk coords). startC* is the spiral centre captured at activation;
-    // the spiral stepper walks outward from it, and curC* is the chunk currently being cleared.
+    // 向外的区块螺旋（区块坐标）。startC* 是激活时捕获的螺旋中心；
+    // 螺旋步进器从它向外推进，curC* 是当前正在清理的区块。
     private int startCX, startCZ, curCX, curCZ;
-    private int spX, spZ, spDir, spSegLen, spSegLeft, spSegDone; // outward-square spiral stepper
-    private int quarryTopY = 0; // quarry ceiling (player's start Y + 1); box top for clearArea
+    private int spX, spZ, spDir, spSegLen, spSegLeft, spSegDone; // 向外正方形螺旋步进器
+    private int quarryTopY = 0; // 采石场顶棚（玩家起始 Y + 1）；clearArea 方框的顶部
 
-    // ClearArea engine state (stock BuilderProcess quarry).
-    private boolean clearAreaStarted = false; // have we issued clearArea for the current chunk yet
-    private int clearAreaStallTicks = 0;      // ticks the bot hasn't moved while the builder is active
-    private BlockPos lastClearPos = null;     // last player pos, for stall detection
-    private static final int CLEARAREA_STALL_TICKS = 20 * 10; // 10s without moving while mining = stuck -> skip box
-    private static final int TRAVEL_STALL_TICKS = 20 * 30;    // 30s without moving en route to a base chest = give up
-    private boolean wantToEat = false;        // hunger-pause hysteresis: latched once food dips to the eat threshold, cleared when full
+    // ClearArea 引擎状态（原版 BuilderProcess 采石场）。
+    private boolean clearAreaStarted = false; // 是否已为当前区块发布 clearArea 指令
+    private int clearAreaStallTicks = 0;      // builder 活跃期间机器人未移动的刻数
+    private BlockPos lastClearPos = null;     // 上一次玩家位置，用于停滞检测
+    private static final int CLEARAREA_STALL_TICKS = 20 * 10; // 挖矿时 10 秒未移动 = 卡住 -> 跳过该区域
+    private static final int TRAVEL_STALL_TICKS = 20 * 30;    // 前往基地箱子途中 30 秒未移动 = 放弃
+    private boolean wantToEat = false;        // 饥饿暂停滞回：食物降至进食阈值时锁存，吃饱后清除
 
-    // Reach floor: the lowest blockReachDistance we'll push to Baritone. Below this the client crosshair
-    // raytrace keeps just missing thin/offset blocks (fences/walls), so the dig re-STARTs every tick instead
-    // of holding to completion and the chunk stalls (captured in a 2b packet log: 10x START_DESTROY_BLOCK,
-    // never a STOP). The mining-reach setting's own min matches this.
+    // 触及范围下限：我们会推送给 Baritone 的最低 blockReachDistance。低于此值时，
+    // 客户端十字准星射线检测总是差一点命中较薄/偏移的方块（栅栏/墙），
+    // 于是挖掘每刻重新 START 而不是持续到完成，区块随之停滞
+    // （在一份 2b 数据包日志中捕获：连续 10 次 START_DESTROY_BLOCK，从未 STOP）。
+    // mining-reach 设置自身的最小值与此一致。
     private static final float MIN_MINING_REACH = 2.7f;
 
-    // Manual-break assist (State.UNSTICK): when Baritone stalls mid-mining on a block it can't finish breaking
-    // (the fence/edge-block START-spam above), the addon takes over and HOLDS a break on the offending block
-    // itself — explicit rotation + continuous updateBlockBreakingProgress, exactly like the shulker/echest
-    // breaks — which isn't subject to the low client crosshair reach (vanilla interaction range ~4.5). On
-    // success it hands the sub-box back to Baritone; only if that can't make progress does it fall back to the
-    // original 10s skip. This is the guaranteed-recovery half (the reach floor is the prevent-most half).
-    private static final int UNSTICK_STALL_TICKS = 20 * 3;    // 3s of no movement while mining -> try the assist (well before the 10s skip)
-    private static final int UNSTICK_BREAK_TICKS = 20 * 6;    // hold the break up to 6s per block before giving up on it
-    private static final int UNSTICK_MAX_BLOCKS = 8;         // consecutive assist-breaks without the bot moving, then skip the sub-box
-    private static final double UNSTICK_REACH = 4.5;       // vanilla interaction range — independent of the lowered Baritone crosshair reach
-    private BlockPos unstickPos = null;       // the block the assist is currently holding a break on
-    private int unstickTicks = 0;             // ticks spent breaking the current stuck block
-    private int unstickBlocksDone = 0;        // assist breaks since the bot last moved (cap before skipping)
-    private int subBoxRetries = 0;            // re-runs of the current sub-box because it verified as not-cleared (cap = clear-retries)
+    // 手动破坏辅助（State.UNSTICK）：当 Baritone 在挖掘中卡在一个无法完成破坏的方块上时
+    // （上文那种栅栏/边缘方块的 START 刷屏），插件接管并对该问题方块自己按住一次挖掘
+    // ——显式旋转 + 连续 updateBlockBreakingProgress，与潜影盒/末影箱的破坏完全一致——
+    // 这不受降低后的客户端十字准星触及范围约束（原版交互距离约 4.5）。成功后把子区域交还给
+    // Baritone；只有当这也无法推进时才回退到原来的 10 秒跳过机制。这是保证恢复的一半
+    // （触及范围下限是“预防为主”的一半）。
+    private static final int UNSTICK_STALL_TICKS = 20 * 3;    // 挖矿时 3 秒未移动 -> 尝试辅助（远早于 10 秒跳过）
+    private static final int UNSTICK_BREAK_TICKS = 20 * 6;    // 每个方块最多按住破坏 6 秒，超时放弃该方块
+    private static final int UNSTICK_MAX_BLOCKS = 8;         // 机器人未移动时的连续辅助破坏上限，之后跳过子区域
+    private static final double UNSTICK_REACH = 4.5;       // 原版交互距离——独立于被调低的 Baritone 十字准星触及范围
+    private BlockPos unstickPos = null;       // 辅助当前正在按住破坏的方块
+    private int unstickTicks = 0;             // 在当前卡住方块上已花费的破坏刻数
+    private int unstickBlocksDone = 0;        // 机器人上次移动以来的辅助破坏数（跳过前的上限）
+    private int subBoxRetries = 0;            // 当前子区域因验证为未清空而重跑的次数（上限 = 清理重试次数）
 
     // Drop-collection (State.COLLECT): after a sub-box clears, walk over its dropped kept-items.
     private int[] collectBounds = null;       // {x1,z1,x2,z2} of the sub-box being vacuumed (snapshot)
-    private boolean collectStalled = false;   // carry the sub-box's stalled flag through to afterSubBox
-    private ItemEntity collectTarget = null;  // the drop we're currently walking to
-    private boolean collectPathed = false;    // have we issued the path to collectTarget yet (false = still letting it settle)
-    private int collectSettleTicks = 0;       // ticks waited for the current drop to settle on the ground
-    private int collectTargetTicks = 0;       // ticks spent reaching the current drop (per-item give-up watch)
-    private int collectTotalTicks = 0;        // ticks spent on this whole sub-box's vacuum (overall cap)
-    private final java.util.Set<Integer> collectSkip = new java.util.HashSet<>(); // drops we gave up reaching
-    private static final int COLLECT_ITEM_TICKS = 20 * 3;   // 3s to reach one drop, else skip it
-    private static final int COLLECT_SETTLE_TICKS = 20;     // wait up to 1s for a fresh drop to settle before chasing it
+    private boolean collectStalled = false;   // 把子区域的“卡住”标志传递到 afterSubBox
+    private ItemEntity collectTarget = null;  // 当前正走向的掉落物
+    private boolean collectPathed = false;    // 是否已对 collectTarget 发布寻路（false = 仍在等它沉降）
+    private int collectSettleTicks = 0;       // 为当前掉落物沉降到地面已等待的刻数
+    private int collectTargetTicks = 0;       // 走向当前掉落物已花费的刻数（单件放弃看门）
+    private int collectTotalTicks = 0;        // 本子区域整个吸尘清扫已花费的刻数（总上限）
+    private final java.util.Set<Integer> collectSkip = new java.util.HashSet<>(); // 已放弃够取的掉落物
+    private static final int COLLECT_ITEM_TICKS = 20 * 3;   // 3 秒内没走到一个掉落物就跳过它
+    private static final int COLLECT_SETTLE_TICKS = 20;     // 追赶新掉落物前最多等 1 秒让它沉降
 
-    // Sub-box subdivision (Option B): clear each chunk in clear-box-size cells so the bot repositions
-    // between them and walks back over (and picks up) the drops. subBoxes holds the {x1,z1,x2,z2}
-    // cells of the chunk currently being mined; subBoxIdx is the one being cleared right now.
+    // 子区域细分（方案 B）：把每个区块按 clear-box-size 划分为单元格清理，机器人因此在单元格之间
+    // 换位，走回自己的掉落物上方（并捡起它们）。subBoxes 保存当前正在挖的区块的 {x1,z1,x2,z2}
+    // 单元格；subBoxIdx 是当前正在清理的那一个。
     private final List<int[]> subBoxes = new java.util.ArrayList<>();
     private int subBoxIdx = 0;
 
-    // Bounded area (resolved at activation, or after corner selection). All block coords INCLUSIVE.
-    // When areaLimited is false the spiral is infinite and these are unused (legacy behaviour).
+    // 有界区域（激活时解析，或在角落标记完成后解析）。所有方块坐标均为闭区间。
+    // 当 areaLimited 为 false 时螺旋无限延伸，这些字段不使用（旧版行为）。
     private boolean areaLimited = false;
     private int areaMinX, areaMaxX, areaMinZ, areaMaxZ, areaMinY, areaMaxY;
-    private int gridCxMin, gridCxMax, gridCzMin, gridCzMax; // chunk grid covering the box
-    private int areaChunksTotal, areaChunksDone;            // progress (per horizontal layer) + layer-complete detection
-    private int curLayerTopY = 0;                           // bounded area: top Y of the layer currently being swept (descends top-down)
-    private boolean areaComplete = false;                   // every layer down to areaMinY cleared/skipped
-    // CornerSelect: the two corners marked via the selection bind (null until set this run).
+    private int gridCxMin, gridCxMax, gridCzMin, gridCzMax; // 覆盖方框的区块网格
+    private int areaChunksTotal, areaChunksDone;            // 进度（按水平层）+ 层完成检测
+    private int curLayerTopY = 0;                           // 有界区域：当前正在横扫的层的顶部 Y（自上而下递减）
+    private boolean areaComplete = false;                   // 下至 areaMinY 的每一层都已清空/跳过
+    // CornerSelect：通过选区按键标记的两个角落（本次运行设置前为 null）。
     private BlockPos corner1 = null, corner2 = null;
 
-    // Tool-shulker restock cycle (State.RESTOCK). 'restocking' routes the shared CLEAR_AREA pocket-prep
-    // into the restock FSM instead of a storage cycle; 'restockPhase' is the current sub-phase; and
-    // 'restockAbort', if set, makes the cycle pause with that message (after recovering the echest)
-    // instead of resuming mining.
+    // 工具潜影盒补充循环（State.RESTOCK）。'restocking' 把共享的 CLEAR_AREA 口袋准备流程
+    // 导入补充状态机而不是存储循环；'restockPhase' 是当前子相位；
+    // 若设置了 'restockAbort'，循环会在收回末影箱后带着该消息暂停，
+    // 而不是恢复挖矿。
     private boolean restocking = false;
     private RestockPhase restockPhase = RestockPhase.PLACE_ECHEST;
     private String restockAbort = null;
-    private boolean restockTookFresh = false; // did TAKE_TOOL get a fresh tool (so we may stow the worn one)?
-    private int restockShulkersBefore = 0;    // tool-bearing shulkers in inv before the placed one is recovered
-    private int restockReturnedBefore = -1;   // RETURN_SHULKER: tool-shulkers in the echest before the store (confirm it lands)
-    private int echestStoredBefore = -1;      // ECHEST_STORE: filled shulkers in the echest before the store (confirm it lands)
+    private boolean restockTookFresh = false; // TAKE_TOOL 是否拿到了新工具（因此可以存回磨损的）？
+    private int restockShulkersBefore = 0;    // 放置的那个被收回前，背包中含工具的潜影盒数量
+    private int restockReturnedBefore = -1;   // RETURN_SHULKER：存入前末影箱中的工具潜影盒数（确认它落位）
+    private int echestStoredBefore = -1;      // ECHEST_STORE：存入前末影箱中的满载潜影盒数（确认它落位）
 
-    // Food-shulker restock cycle (State.FOOD_RESTOCK). 'foodRestocking' routes the shared CLEAR_AREA
-    // pocket-prep into the food FSM; 'foodPhase' is the current sub-phase. It's best-effort: if no
-    // food-shulker (or no edible food) is found, the cycle still recovers the echest, warns, and latches
-    // 'foodRestockExhausted' so it doesn't thrash the echest re-trying — mining just continues (running low
-    // on food, unlike a broken tool, never stalls the run; the latch clears on re-activate). 'foodTookAny'
-    // records whether any food was actually pulled, 'foodShulkerEmptied' that the shulker was emptied of
-    // food (so the now-empty shulker stays recognisable for pickup/return), and 'foodReturnedBefore'
-    // confirms the return store landed.
+    // 食物潜影盒补充循环（State.FOOD_RESTOCK）。'foodRestocking' 把共享的 CLEAR_AREA
+    // 口袋准备流程导入食物状态机；'foodPhase' 是当前子相位。它是尽力而为机制：如果找不到
+    // 食物盒（或没有可食用的食物），循环仍会收回末影箱、发出警告，并锁存
+    // 'foodRestockExhausted' 以免反复撬动末影箱重试——挖矿照常继续（食物不足与工具损坏不同，
+    // 绝不会让运行停滞；锁存在重新激活时清除）。'foodTookAny' 记录是否真的取出了食物，
+    // 'foodShulkerEmptied' 表示潜影盒里的食物已被掏空（这样变空的盒子在拾取/放回时仍可识别），
+    // 'foodReturnedBefore' 确认放回存储成功落位。
     private boolean foodRestocking = false;
     private FoodPhase foodPhase = FoodPhase.PLACE_ECHEST;
     private String foodRestockAbort = null;
@@ -820,14 +827,14 @@ public class MassExtractor extends BaseModule {
     // breaking a placed shulker, walk onto its drop and confirm it's back in the inventory before moving
     // on. A broken shulker can bounce a block off the break spot, so we chase the actual ItemEntity —
     // let it settle, then re-path onto it as it drifts — instead of standing on a stale break spot.
-    private ItemEntity pickupDrop = null;     // the dropped shulker item we're walking to
-    private boolean pickupPathed = false;     // issued the path yet (false = still settling)
-    private int pickupSettleTicks = 0;        // ticks waited for the drop to settle on the ground
-    private BlockPos pickupGoal = null;       // block we last pathed to (re-path when the drop drifts)
-    private int pickupAttempts = 0;           // overall ticks spent waiting (give-up cap)
-    private int pickupBefore = 0;             // matching shulkers in inv before the break (success = it rose)
-    private boolean pickupSnapshotTaken = false; // a break is in progress: the pre-break count is snapshotted
-    private int pickupBreakTicks = 0;         // ticks spent swinging at the block (ghost-block break cap)
+    private ItemEntity pickupDrop = null;     // 我们正走向的掉落潜影盒物品实体
+    private boolean pickupPathed = false;     // 是否已发布寻路（false = 仍在沉降）
+    private int pickupSettleTicks = 0;        // 为掉落物沉降到地面已等待的刻数
+    private BlockPos pickupGoal = null;       // 上次寻路到的方块（掉落物漂移时重新寻路）
+    private int pickupAttempts = 0;           // 总等待刻数（放弃上限）
+    private int pickupBefore = 0;             // 敲掉前背包中匹配的潜影盒数（成功 = 数量上升）
+    private boolean pickupSnapshotTaken = false; // 破坏进行中：破坏前的计数已快照
+    private int pickupBreakTicks = 0;         // 对该方块挥击已花费的刻数（幽灵方块破坏上限）
 
     // Deposit-chest trip (State.DEPOSIT). 'depositActive' = the bot uses fixed deposit/supply chests at a
     // base (any deposit-target other than EnderChest). The ender chest stays the FIELD buffer (filled
@@ -843,20 +850,20 @@ public class MassExtractor extends BaseModule {
     private final List<BlockPos> triedChests = new java.util.ArrayList<>();
     private int depositTravelTicks = 0;
     private BlockPos lastTravelPos = null;
-    private boolean finishAfterDeposit = false; // bounded-area final drop-off: stop once this trip ends
-    private boolean tripExtracted = false;      // the filled shulkers have been pulled out of the echest this trip
-    private boolean tripRefilled = false;       // this trip stocked at least one empty shulker back into the echest
-    private int echestFreeAfterExtract = 0;     // echest free slots after the extract = how many empties may refill
+    private boolean finishAfterDeposit = false; // 有界区域的最终卸货：本次行程结束后停止
+    private boolean tripExtracted = false;      // 本次行程已把满载潜影盒从末影箱中取出
+    private boolean tripRefilled = false;       // 本次行程至少补了一个空潜影盒回末影箱
+    private int echestFreeAfterExtract = 0;     // 取出后末影箱的空闲槽位数 = 可补货的空盒数量
 
     public MassExtractor() {
         super(CATEGORY_MIKU_BUILD, "挖空置域采矿", "挂机批量挖矿工具。空置域化挖掘、掉落物全收集、挖掘沙砾和沙子时不会被卡住、自动存储物资，装入末影箱内的潜影盒中，自动修复/更换工具");
     }
 
-    // ---------------- Lifecycle ----------------
+    // ---------------- 生命周期 ----------------
 
     @Override
     public void onActivate() {
-        dbg("=== activate === mineBlocks=%d keepItems=%d minY=%d actionDelay=%d fillDelay=%d limitArea=%b",
+        dbg("=== 激活 === 目标方块=%d 保留物品=%d 最低Y=%d 动作延迟=%d 填充延迟=%d 限制区域=%b",
             mineBlocks.get().size(), keepItems.get().size(), minYLevel.get(), actionDelay.get(), fillDelay.get(), limitArea.get());
         baritone = BaritoneAPI.getProvider().getPrimaryBaritone();
         applyBaritoneSettings();
@@ -881,14 +888,14 @@ public class MassExtractor extends BaseModule {
         toolSwitchCount = 0;
         toolWindowTicks = 0;
         baritoneAutoToolSuppressed = false;
-        // Proactively defer tool selection to Meteor's AutoTool when it's running, so the Baritone-vs-Meteor
-        // hotbar tug-of-war never even starts (no ~1s detect window). detectToolFight() stays as a backstop
-        // for AutoTool toggled on AFTER activation. (Pushed after applyBaritoneSettings + the reset above, so
-        // it isn't clobbered; snapshotted by pushBaritone so deactivate restores Baritone's auto-tool.)
+        // 在 Meteor AutoTool 正在运行时主动把工具选择权让给它，让 Baritone-vs-Meteor 的
+        // 快捷栏拔河根本没有机会开始（省去约 1 秒的检测窗口）。detectToolFight() 作为后手兜底，
+        // 应对激活之后才开启 AutoTool 的情况。（在 applyBaritoneSettings 和上面的重置之后推送，
+        // 因此不会被覆盖；由 pushBaritone 做快照，停用时恢复 Baritone 的自动工具。）
         if (stopToolFight.get() && meteorAutoToolActive()) {
             pushBaritone(BaritoneAPI.getSettings(), "autotool", false);
             baritoneAutoToolSuppressed = true;
-            dbg("tool-fight: Meteor AutoTool active on activate -> proactively pushed baritone autotool=false");
+            dbg("工具冲突：激活时检测到 Meteor AutoTool 正在运行 -> 主动将 Baritone 的 autotool 设为 false");
         }
         depositActive = (depositTarget.get() != DepositTarget.EnderChest);
         echestExhausted = false;
@@ -900,35 +907,35 @@ public class MassExtractor extends BaseModule {
         finishAfterDeposit = false;
         tripExtracted = false;
         echestFreeAfterExtract = 0;
-        ScanData.clear();   // forget the previous run's scan; the new one runs once the area is resolved
+        ScanData.clear();   // 忘记上一次运行的扫描结果；新扫描在区域解析后运行一次
 
-        // CornerSelect: don't mine yet — sit in SELECT until the player marks both corners
-        // (handled in selectCorners(), which resolves the box and starts mining). The scan runs there,
-        // once the box is known.
+        // CornerSelect 模式：先别挖——停在 SELECT 状态，等玩家标记两个角落
+        // （由 selectCorners() 处理，它会解析方框并开始挖矿）。资源扫描在那里、
+        // 方框确定之后才运行。
         if (limitArea.get() && areaMode.get() == AreaMode.CornerSelect) {
             areaLimited = true;
             go(State.SELECT);
-            info("Mark the mining area: aim at a block and press the selection bind for corner 1, then again for corner 2.");
+            info("请标出挖矿区域：瞄准一个方块并按下选区按键标记第 1 个角，然后再按一次标记第 2 个角。");
             return;
         }
 
-        resolveArea();   // unbounded spiral, or a ChunksFromStart box centred on the activation chunk
+        resolveArea();   // 无界螺旋，或以激活区块为中心的 ChunksFromStart 方框
         seedSpiral();
-        runChunkScan();  // one-time resource scan of the mining area (after the bounds are resolved)
+        runChunkScan();  // 对挖矿区域的一次性资源扫描（在边界解析之后）
         go(State.MINING);
         startMining();
     }
 
     @Override
     public void onDeactivate() {
-        dbg("=== deactivate ===");
+        dbg("=== 停用 ===");
         stopMining();
-        restoreBaritone();   // put any Baritone settings we pushed back to the user's originals
+        restoreBaritone();   // 把我们推送过的所有 Baritone 设置恢复为用户的原始值
         corner1 = null;
         corner2 = null;
     }
 
-    // ---------------- CornerSelect: Excavator-style two-corner marking ----------------
+    // ---------------- CornerSelect：Excavator 式双角标记 ----------------
 
 //    @EventHandler
 //    private void onMouseButton(MouseButtonEvent event) {
@@ -947,7 +954,7 @@ public class MassExtractor extends BaseModule {
     }
 
     /**
-     * Handle both mark binds: add the aimed-at chest to the deposit or the supply list.
+     * 处理两个标记按键：把准星瞄准的箱子加入存放箱或补给箱列表。
      */
     private void tryMarkChests() {
         if (mc.currentScreen != null || depositTarget.get() == DepositTarget.EnderChest) return;
@@ -956,7 +963,7 @@ public class MassExtractor extends BaseModule {
     }
 
     /**
-     * Add the block under the crosshair to the given chest-location list (ignoring duplicates).
+     * 把准星下方的方块加入给定的箱子坐标列表（忽略重复）。
      */
     private void markChest(Setting<List<String>> list, String kind) {
         if (!(mc.crosshairTarget instanceof BlockHitResult bhr)) return;
@@ -964,16 +971,16 @@ public class MassExtractor extends BaseModule {
         String key = pos.getX() + " " + pos.getY() + " " + pos.getZ();
         var updated = new java.util.ArrayList<>(list.get());
         if (updated.contains(key)) {
-            info("That %s chest (%d, %d, %d) is already marked.", kind, pos.getX(), pos.getY(), pos.getZ());
+            info("该 %s箱（%d, %d, %d）已经被标记过了。", kind, pos.getX(), pos.getY(), pos.getZ());
             return;
         }
         updated.add(key);
         list.set(updated);
-        info("Marked %s chest %d, %d, %d (%d total).", kind, pos.getX(), pos.getY(), pos.getZ(), updated.size());
+        info("已标记%s箱 %d, %d, %d（共 %d 个）。", kind, pos.getX(), pos.getY(), pos.getZ(), updated.size());
     }
 
     /**
-     * Parse a chest-location list ("x y z" strings) into BlockPos, skipping malformed entries.
+     * 把箱子坐标列表（"x y z" 字符串）解析为 BlockPos，跳过格式错误的条目。
      */
     private List<BlockPos> parseChests(List<String> raw) {
         List<BlockPos> out = new java.util.ArrayList<>();
@@ -997,7 +1004,7 @@ public class MassExtractor extends BaseModule {
     }
 
     /**
-     * Nearest chest in {@code chests} not already tried this trip, within max-deposit-distance (or null).
+     * 在 {@code chests} 中找出本次行程尚未尝试过的最近箱子，且不超过最大存放距离（或返回 null）。
      */
     private BlockPos nearestChest(List<BlockPos> chests) {
         BlockPos feet = mc.player.getBlockPos();
@@ -1013,14 +1020,14 @@ public class MassExtractor extends BaseModule {
         }
         if (best != null && maxDepositDistance.get() > 0) {
             double max = maxDepositDistance.get();
-            if (bestD > max * max) return null; // every untried chest is out of range
+            if (bestD > max * max) return null; // 所有未尝试的箱子都超出范围
         }
         return best;
     }
 
     /**
-     * While in SELECT, a press of the selection bind marks the block under the crosshair as the next
-     * corner. First press sets corner 1, second sets corner 2 and kicks off mining of the resolved box.
+     * SELECT 状态下，按下选区按键会把准星下的方块标记为下一个角落。
+     * 第一次按下设定第 1 角，第二次设定第 2 角并开始挖掘已解析的方框。
      */
     private void tryMarkCorner() {
         if (state != State.SELECT || mc.currentScreen != null) return;
@@ -1029,23 +1036,23 @@ public class MassExtractor extends BaseModule {
         BlockPos pos = bhr.getBlockPos();
         if (corner1 == null) {
             corner1 = pos;
-            info("Corner 1 set: %d, %d, %d. Aim at the opposite corner and press again.", pos.getX(), pos.getY(), pos.getZ());
+            info("第 1 个角已设定：%d, %d, %d。请瞄准对角方块再按一次。", pos.getX(), pos.getY(), pos.getZ());
         } else {
             corner2 = pos;
-            info("Corner 2 set: %d, %d, %d — mining the area now.", pos.getX(), pos.getY(), pos.getZ());
+            info("第 2 个角已设定：%d, %d, %d —— 开始挖掘该区域。", pos.getX(), pos.getY(), pos.getZ());
             resolveAreaFromCorners();
             seedSpiral();
-            runChunkScan();  // one-time resource scan of the just-marked area
+            runChunkScan();  // 对刚标记区域的一次性资源扫描
             go(State.MINING);
             startMining();
         }
     }
 
-    // ---------------- Area box rendering ----------------
+    // ---------------- 选区方框渲染 ----------------
 
     @EventHandler
     private void onRender3D(Render3DEvent event) {
-        // Deposit + supply chests render independently of the mining-area box.
+        // 存放箱与补给箱的渲染独立于挖矿区域方框。
         if (renderChests.get() && depositTarget.get() != DepositTarget.EnderChest) {
             for (BlockPos c : depositChestList())
                 event.renderer.box(c, sideColor.get(), lineColor.get(), shapeMode.get(), 0);
@@ -1055,7 +1062,7 @@ public class MassExtractor extends BaseModule {
         }
         if (!limitArea.get() || !renderArea.get()) return;
         if (state == State.SELECT) {
-            // outline the block under the crosshair, plus corner 1 and the box-in-progress once set
+            // 描出准星下方的方块，以及第 1 角和拉扯中的选区框（设置后）
             if (mc.crosshairTarget instanceof BlockHitResult bhr) {
                 BlockPos aim = bhr.getBlockPos();
                 event.renderer.box(aim, sideColor.get(), lineColor.get(), shapeMode.get(), 0);
@@ -1063,14 +1070,14 @@ public class MassExtractor extends BaseModule {
             }
             if (corner1 != null) event.renderer.box(corner1, sideColor.get(), lineColor.get(), shapeMode.get(), 0);
         } else if (areaLimited) {
-            // the resolved mining box (block coords are inclusive -> +1 on the max side to cover the blocks)
+            // 已解析的挖矿方框（方块坐标是闭区间 -> 在最大侧 +1 以覆盖方块）
             event.renderer.box(areaMinX, areaMinY, areaMinZ, areaMaxX + 1, areaMaxY + 1, areaMaxZ + 1,
                 sideColor.get(), lineColor.get(), shapeMode.get(), 0);
         }
     }
 
     /**
-     * Render a box spanning two inclusive block corners (covers the full blocks).
+     * 渲染一个横跨两个闭区间方块角的方框（覆盖完整的方块）。
      */
     private void renderBounds(Render3DEvent event, BlockPos a, BlockPos b) {
         event.renderer.box(
@@ -1080,26 +1087,26 @@ public class MassExtractor extends BaseModule {
     }
 
     /**
-     * Move to a new state, resetting the per-state sub-step + retry counters.
+     * 切换到新状态，重置当前状态的子步骤与重试计数器。
      */
     private void go(State s) {
-        if (s != state) dbg("state %s -> %s", state, s);
+        if (s != state) dbg("状态 %s -> %s", state, s);
         state = s;
         step = 0;
         attempts = 0;
     }
 
     /**
-     * The wait after one action: {@code action-delay} plus a random 0..jitter% extra.
-     * Always &ge; action-delay, so jitter can never make the bot faster (no desync risk);
-     * it only breaks up perfect timing regularity.
+     * 单个动作后的等待：{@code action-delay} 加上一个随机的 0..抖动百分比额外值。
+     * 结果总是 &ge; action-delay，所以抖动绝不会让机器人变快（无脱机风险）；
+     * 它只是打破完美的定时规律性。
      */
     private int nextDelay() {
         return withJitter(actionDelay.get());
     }
 
     /**
-     * Faster cadence for in-container slot transfers (shulker fill / echest store).
+     * 容器内槽位转移（潜影盒装填 / 末影箱存放）的更快节奏。
      */
     private int fillMoveDelay() {
         return withJitter(fillDelay.get());
@@ -1113,16 +1120,15 @@ public class MassExtractor extends BaseModule {
     }
 
     /**
-     * Debug trace to latest.log, only when 'debug-logging' is on.
+     * 仅在“调试日志”开启时输出调试跟踪到 latest.log。
      */
     private void dbg(String fmt, Object... args) {
         if (debugLog.get()) LOG.info(args.length == 0 ? fmt : String.format(fmt, args));
     }
 
     /**
-     * Count the mine-target blocks still in a chunk box over the quarry's Y band, and how many are
-     * exposed (touching air) — for diagnostics. Lets the log show whether a chunk was abandoned
-     * with reachable targets still in it (premature advance) vs. genuinely cleared. Capped for cost.
+     * 统计采石场 Y 区间内一个区块方框中还剩多少目标方块、其中多少暴露于空气——用于诊断。
+     * 让日志能区分区块是被过早推进（仍有可达目标）还是真正清空了。为控制成本设有上限。
      */
     private int[] countMineBlocksInChunk(int cx, int cz) {
         int bx = cx << 4, bz = cz << 4;
@@ -1159,10 +1165,10 @@ public class MassExtractor extends BaseModule {
     }
 
     /**
-     * Safe pause: stop, warn, and re-check after a delay (the anti-stall guarantee).
+     * 安全暂停：停下、警告，并在延迟后重新检查（防停滞保证）。
      */
     private void pause(String msg) {
-        dbg("PAUSE (from %s): %s", state, msg);
+        dbg("暂停（来自 %s 状态）：%s", state, msg);
         warning(msg);
         stopMining();
         state = State.PAUSED;
@@ -1172,56 +1178,55 @@ public class MassExtractor extends BaseModule {
     }
 
     /**
-     * Push the handful of STOCK Baritone settings the ClearArea quarry benefits from (all by name, so
-     * the addon stays decoupled from the Baritone jar's mappings). The quarry itself is driven by the
-     * box passed to {@code clearArea}, so there are no area/scan settings to configure.
+     * 按名称推送 ClearArea 采石场所需的少量原版 Baritone 设置（全部按名称操作，
+     * 因此插件与 Baritone jar 的映射保持解耦）。采石场本身由传给 {@code clearArea} 的方框驱动，
+     * 所以没有需要配置的区域/扫描设置。
      */
     private void applyBaritoneSettings() {
         Settings s = BaritoneAPI.getSettings();
-        savedBaritone.clear();                       // fresh snapshot for this run
+        savedBaritone.clear();                       // 为本次运行建立全新快照
         pushBaritone(s, "allowbreak", true);
-        // Stand closer to each block (lower reach) so the bot is within the ~1-block pickup range when
-        // the block drops -> it collects the haul instead of leaving it to despawn. Baritone stock 4.5.
-        // Clamp the pushed reach to a workable floor: below ~2.7 the crosshair raytrace keeps missing thin/
-        // offset blocks (fences/walls), so Baritone re-issues START_DESTROY_BLOCK every tick instead of holding
-        // one dig to completion, and the chunk stalls. The setting's own min is 2.7; this guards stale configs.
+        // 站得离每个方块更近（更低触及范围），让方块掉落时机器人处于约 1 格拾取范围内 ->
+        // 由机器人收集产出，而不是任其消失。Baritone 原版为 4.5。
+        // 把推送的触及范围钳制到可用下限：低于约 2.7 时十字准星射线检测总是错过较薄/
+        // 偏移的方块（栅栏/墙），Baritone 会每刻重发 START_DESTROY_BLOCK 而不是
+        // 把一次挖掘持续到完成，区块随之停滞。设置项自身最小值为 2.7；此处防范过时的配置。
         pushBaritone(s, "blockreachdistance", Math.max(MIN_MINING_REACH, miningReach.get().floatValue()));
-        // Cap how long Baritone searches for a path it can't find, so a bedrock-encased / lava-fronted
-        // block the builder can't reach fails fast instead of freezing for the default 2s/5s. Quarry
-        // targets are always near, so a reachable path is found well under 1s.
+        // 限制 Baritone 寻找找不到的路径的时长，让 builder 无法够到的基岩包裹/岩浆阻挡的
+        // 方块快速失败，而不是按默认值冻结 2 秒/5 秒。采石场目标总是很近，
+        // 可达路径远在 1 秒内就能找到。
         pushBaritone(s, "failuretimeoutms", 1000L);
         pushBaritone(s, "planaheadfailuretimeoutms", 1000L);
 
-        // Mine TOP-DOWN, always. Stock clearArea is nearest-first, which digs to the bottom of the box and
-        // works upward. buildInLayers clears one Y-layer at a time; layerOrder=true makes that order top to
-        // bottom (BuilderProcess: "if (layerOrder.value) { // top to bottom"). breakFromAbove lets the bot
-        // stand on the layer and break the block directly below it (the reach loop starts at dy=-1), which
-        // is what makes descending layer-by-layer actually work. All restored on deactivate.
+        // 始终自上而下挖。原版 clearArea 是最近优先，会先挖到方框底部再向上推进。
+        // buildInLayers 每次 清理一层 Y；layerOrder=true 使顺序为从上到下
+        // （BuilderProcess: "if (layerOrder.value) { // top to bottom"）。breakFromAbove 让机器人
+        // 站在层上直接破坏正下方的方块（触及循环从 dy=-1 开始），这正是逐层下降得以实现的关键。
+        // 全部在停用时恢复。
         pushBaritone(s, "buildinlayers", true);
-        pushBaritone(s, "layerorder", true);   // true = top to bottom
-        // Baritone's own layer thickness. A bounded run already hands clearArea ONE area-slice at a time
-        // (layer-height tall), so make that whole slice a SINGLE Baritone layer: within one layer the
-        // builder heads to the NEAREST breakable block, so (with breakFromAbove standing on top) it clears
-        // the closest TOWER of blocks top-down before stepping to the next column — instead of sweeping the
-        // slice in flat 1-block passes (layerHeight=1 would split a 2-tall slice into two horizontal sweeps).
-        // The unbounded spiral keeps 1-block layers so its full-height chunk box still descends strictly
-        // top-down a level at a time.
-        pushBaritone(s, "layerheight", limitArea.get() ? layerThickness() : 1);
+        pushBaritone(s, "layerorder", true);   // true = 从上到下
+        // Baritone 自身的层厚度。有界运行每次已经只交给 clearArea 一个区域切片（layer-height 高），
+        // 因此把整个切片做成单个 Baritone 层：在一个层内 builder 会前往最近的
+        // 可破坏方块，所以（配合 breakFromAbove 站在顶部）它会先自上而下清掉最近的
+        // 一整柱方块，再走向下一列——而不是以平坦的单格通道横扫切片
+        // （layerHeight=1 会把 2 格高的切片拆成两次水平横扫）。
+        // 无界螺旋保持单格层，使其全高区块方框仍严格一次降一级、自上而下。
+        // 无界螺旋使用 2 格层：一次自上而下降两级，减少横扫次数。
+        pushBaritone(s, "layerheight", limitArea.get() ? layerThickness() : 2);
         pushBaritone(s, "breakfromabove", true);
 
-        // Break gravel/sand instead of thrashing on it. Stock Baritone defaults avoidUpdatingFallingBlocks
-        // = TRUE: it "will never break a block adjacent to an unsupported falling block" (to avoid cascading
-        // sand/gravel falls). In a quarry every block in/around a gravel patch is adjacent to unsupported
-        // gravel, so the builder refuses to commit and oscillates between candidate blocks forever, never
-        // completing a break (the reported "stuck switching back and forth" on gravel). We WANT to clear it,
-        // so turn that guard off. pauseMiningForFallingBlocks (held TRUE) keeps the bot patient: it breaks the
-        // gravel, waits for the cascade to settle, then continues — no thrash. Both restored on deactivate.
+        // 直接破坏沙砾/沙子而不是在上面空转。原版 Baritone 的 avoidUpdatingFallingBlocks 默认为 TRUE：
+        // 它“绝不破坏紧邻无支撑重力方块的方块”（避免沙子/沙砾连锁塌落）。在采石场里，
+        // 沙砾区内的每个方块都紧邻无支撑的沙砾，于是 builder 拒绝下手并在候选方块间永久摇摆，
+        // 从未完成任何破坏（即报告过的“沙砾上卡住来回切换”问题）。我们就是要清掉它，
+        // 所以关掉这个保护。pauseMiningForFallingBlocks（保持 TRUE）让机器人保持耐心：
+        // 先破坏沙砾，等塌落沉降后再继续——不空转。两者都在停用时恢复。
         pushBaritone(s, "avoidupdatingfallingblocks", false);
         pushBaritone(s, "pauseminingforfallingblocks", true);
 
-        // Cave handling: relax fall/jump limits so the bot drops into caverns to reach blocks. Lava is
-        // never walked/fallen into regardless (those moves stay cost-infinity), and we force
-        // assume-walk-on-lava off so a stray config can't make it lava-walk.
+        // 洞穴处理：放宽下落/跳跃限制，让机器人跳进洞窟去够到方块。无论如何岩浆都绝不会被
+        // 踏入/跳入（那些移动保持无限成本），并且强制 assume-walk-on-lava 关闭，
+        // 防止杂散配置让机器人踩着岩浆走路。
         if (caveHandling.get()) {
             pushBaritone(s, "maxfallheightnowater", maxFallHeight.get());
             pushBaritone(s, "allowparkour", allowParkour.get());
@@ -1229,24 +1234,23 @@ public class MassExtractor extends BaseModule {
             pushBaritone(s, "allowdiagonaldescend", allowDiagonalDescend.get());
             pushBaritone(s, "allowdiagonalascend", allowDiagonalAscend.get());
             pushBaritone(s, "assumewalkonlava", false);
-            dbg("pushed cave settings: maxFall=%d parkour=%b parkourPlace=%b diagDesc=%b diagAsc=%b",
+            dbg("已推送洞穴设置：最大坠落=%d 跑酷=%b 跑酷垫方块=%b 对角下降=%b 对角上升=%b",
                 maxFallHeight.get(), allowParkour.get(), allowParkourPlace.get(), allowDiagonalDescend.get(), allowDiagonalAscend.get());
         }
-        dbg("pushed baritone (stock): allowbreak=true topDown=true(buildInLayers+layerOrder+breakFromAbove) layerHeight=%d(%s) breakGravel=true(avoidUpdatingFallingBlocks=false,pauseForSettle=true) failTO=1000ms caveHandling=%b floorY=%d",
-            limitArea.get() ? layerThickness() : 1, limitArea.get() ? "tower-first per slice" : "1-block sweeps (unbounded)", caveHandling.get(), minYLevel.get());
+        dbg("已推送 Baritone（原版）设置：allowbreak=true 自上而下=true(buildInLayers+layerOrder+breakFromAbove) 分层高度=%d(%s) 破坏沙砾=true(avoidUpdatingFallingBlocks=false,pauseForSettle=true) 失败超时=1000ms 洞穴处理=%b 底层Y=%d",
+            limitArea.get() ? layerThickness() : 2, limitArea.get() ? "每片先挖柱" : "逐格横扫（无限模式）", caveHandling.get(), minYLevel.get());
     }
 
     /**
-     * Set a Baritone setting by lowercase name, snapshotting its current value the FIRST time we touch
-     * it this run so {@link #restoreBaritone()} can put it back on deactivate (no leaking of our pushes
-     * into the user's manual Baritone use). Driven by name so the addon stays decoupled from Baritone's
-     * mappings.
+     * 按小写名称设置一个 Baritone 设置项，并在本次运行首次触碰它时快照当前值，
+     * 以便 {@link #restoreBaritone()} 能在停用时放回原值（我们的推送不会泄漏到用户的手动
+     * Baritone 使用中）。按名称驱动，因此插件与 Baritone 的映射保持解耦。
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     private void pushBaritone(Settings s, String lowerName, Object value) {
         Settings.Setting setting = s.byLowerName.get(lowerName);
         if (setting == null) {
-            warning("Baritone setting '%s' not found.", lowerName);
+            warning("未找到名为 '%s' 的 Baritone 设置项。", lowerName);
             return;
         }
         if (!savedBaritone.containsKey(lowerName)) savedBaritone.put(lowerName, setting.value);
@@ -1254,7 +1258,7 @@ public class MassExtractor extends BaseModule {
     }
 
     /**
-     * Restore every Baritone setting we changed this run to its snapshotted original value.
+     * 把本次运行修改过的每个 Baritone 设置恢复为其快照的原始值。
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     private void restoreBaritone() {
@@ -1264,24 +1268,24 @@ public class MassExtractor extends BaseModule {
             Settings.Setting setting = s.byLowerName.get(e.getKey());
             if (setting != null) setting.value = e.getValue();
         }
-        dbg("restored %d baritone setting(s) to their originals", savedBaritone.size());
+        dbg("已将 %d 项 Baritone 设置恢复为原始值", savedBaritone.size());
         savedBaritone.clear();
     }
 
-    // ---------------- Main loop ----------------
+    // ---------------- 主循环 ----------------
 
     @EventHandler
     private void onTick(TickEvent.Pre event) {
         if (mc.player == null || mc.world == null) return;
 
-        // Defer to item use (eating/drinking): hold the addon's OWN actions while a bite is in
-        // progress, so we never restart mining mid-bite. This covers the addon's storage/deposit
-        // breaks — but NOT the Baritone quarry, which runs on its own handler and keeps forcing the
-        // attack click; the hunger pause below releases the quarry so the bite can finish.
+        // 让路给物品使用（进食/饮水）：咬一口的过程中暂停插件自身的动作，
+        // 这样我们绝不会在一口吃到一半时重启挖掘。这涵盖插件的存储/存放破坏——
+        // 但不涵盖 Baritone 采石场，它在自己的处理器上运行并持续强制攻击点击；
+        // 下面的饥饿暂停会释放采石场，让这口饭能吃完。
         if (mc.player.isUsingItem()) return;
 
-        // CornerSelect: idle until both corners are marked (handled by the input events + render),
-        // and don't let the hazard check pause us mid-selection.
+        // CornerSelect：在两个角落都标记完成前保持空闲（由输入事件 + 渲染处理），
+        // 并且不要让危险检查在选区过程中暂停我们。
         if (state == State.SELECT) return;
 
         if (timer > 0) {
@@ -1289,8 +1293,8 @@ public class MassExtractor extends BaseModule {
             return;
         }
 
-        // Pause for a hazard (any state) OR for low hunger (only while MINING — the quarry is the
-        // one that fights AutoEat; pausing mid storage/deposit cycle would strand a placed chest).
+        // 因危险（任何状态）或饥饿（仅在 MINING 状态——采石场才是与 AutoEat 争抢的那位；
+        // 在存储/存放中途暂停会把已放置的箱子晾在那里）而暂停。
         boolean hazard = pauseOnHazard.get() && isHazard();
         boolean hungry = hungerPauseActive() && (state == State.MINING || state == State.PAUSED);
         if (hazard || hungry) {
@@ -1328,25 +1332,25 @@ public class MassExtractor extends BaseModule {
     // ----- MINING -----
 
     /**
-     * True if Meteor's AutoTool module is enabled — then it's the sole tool selector once Baritone's is off.
+     * 如果 Meteor 的 AutoTool 模块已启用——那么一旦 Baritone 的自动工具关闭，它就是唯一的工具选择器。
      */
     private boolean meteorAutoToolActive() {
         try {
             return meteordevelopment.meteorclient.systems.modules.Modules.get()
                 .isActive(meteordevelopment.meteorclient.systems.modules.player.AutoTool.class);
         } catch (Throwable t) {
-            dbg("meteorAutoToolActive check failed: %s", t.toString());
+            dbg("meteorAutoToolActive 检查失败：%s", t.toString());
             return false;
         }
     }
 
     /**
-     * Auto-heal the hotbar tool tug-of-war (see 'stop-tool-fight'). Sampled each mining tick: if the SELECTED
-     * hotbar slot is changing many times a second, two tool-selectors (Baritone's auto-tool and Meteor's
-     * AutoTool) are fighting and every break is being cancelled. We then disable Baritone's auto-tool (pushed
-     * by name, snapshotted so deactivate restores it) so a single selector stays in control. Latches — once
-     * suppressed this run, we stop checking. The addon never changes the selected slot during MINING itself,
-     * so a thrash here is always external.
+     * 自动修复快捷栏工具拔河（见“叫停工具拔河”）。每个挖矿刻采样：如果选中的
+     * 快捷栏槽位每秒变化很多次，两个工具选择器（Baritone 自动工具与 Meteor 的 AutoTool）在争抢，
+     * 每次破坏都被取消。此时我们禁用 Baritone 的自动工具（按名称推送，快照原始值，
+     * 停用时恢复），让单一选择器保持控制权。锁存——一旦本次运行已抑制，停止检查。
+     * 插件本身在 MINING 期间绝不改变选中的槽位，
+     * 所以此处的抖动一定是外部造成的。
      */
     private void detectToolFight() {
         if (!stopToolFight.get() || baritoneAutoToolSuppressed) return;
@@ -1357,8 +1361,8 @@ public class MassExtractor extends BaseModule {
             if (toolSwitchCount >= TOOL_FIGHT_SWITCHES) {
                 pushBaritone(BaritoneAPI.getSettings(), "autotool", false);
                 baritoneAutoToolSuppressed = true;
-                warning("Tool tug-of-war detected (hotbar slot thrashing %dx/s) — disabled Baritone's auto-tool so breaks can hold (Meteor AutoTool keeps selecting).", toolSwitchCount);
-                dbg("tool-fight: %d selected-slot switches in %dt -> pushed baritone autotool=false", toolSwitchCount, TOOL_FIGHT_WINDOW);
+                warning("检测到工具拔河（快捷栏槽位每秒切换 %d 次）——已禁用 Baritone 的自动选工具，让破坏动作得以维持（Meteor 的 AutoTool 仍会继续选择）。", toolSwitchCount);
+                dbg("工具冲突：%d 刻内选中槽位切换了 %d 次 -> 已将 Baritone 的 autotool 设为 false", TOOL_FIGHT_WINDOW, toolSwitchCount);
             }
             toolSwitchCount = 0;
             toolWindowTicks = 0;
@@ -1366,51 +1370,49 @@ public class MassExtractor extends BaseModule {
     }
 
     private void tickMining() {
-        detectToolFight();   // auto-heal the hotbar tool tug-of-war that freezes breaks (see 'stop-tool-fight')
-        // One junk item per action-delay so dropping can never burst a stack of packets.
+        detectToolFight();   // 自动修复导致破坏冻结的快捷栏工具拔河（见“叫停工具拔河”）
+        // 每个动作延迟周期丢弃一件垃圾物品，防止丢弃爆发多个数据包。
         if (dropJunk.get() && dropOneJunk()) {
             timer = nextDelay();
             return;
         }
 
-        // Keep target blocks OUT of the hotbar (BepHax-style hotbar cleaning). Vanilla pickup
-        // fills empty hotbar slots before main-inventory slots, so mined blocks pile into the
-        // hotbar and leave no slot to stage the shulker/echest — the root cause of "a shulker
-        // gets pulled but never placed". Shift one target stack from the hotbar back into the
-        // main inventory per action-delay (one packet, never bursts).
+        // 让目标方块远离快捷栏（BepHax 式快捷栏清理）。原版拾取机制会
+        // 先填满空的快捷栏槽位再填主背包，导致挖掘到的方块堆满快捷栏，
+        // 没有槽位来暂存潜影盒/末影箱——这就是"潜影盒被取出但从未放置"的根源。
+        // 每个动作延迟周期将一组目标物品从快捷栏移回主背包（一个数据包，不会爆发）。
         if (sweepHotbarTargets()) {
             timer = nextDelay();
             return;
         }
 
-        // Genuinely-full trigger: fire only when empty MAIN-inventory slots run out (hotbar
-        // excluded — it's kept clear of target and reserved for staging). Counting empties, not
-        // occupancy, means reserved items (echest stack, spare tools, food) never trigger early,
-        // and partial target stacks keep filling (vanilla merges into them before consuming an
-        // empty) so we don't store until the inventory is actually full.
+        // 真正的"满"触发：仅当空的主背包槽位耗尽时触发（快捷栏除外——
+        // 它被清空目标物品并预留作暂存）。计算空位而非占用量，意味着预留物品
+        // （末影箱、备用工具、食物）永远不会提前触发，部分目标堆叠持续填充
+        // （原版会先合并到已有堆叠再消耗空位），直到背包真的装满才存储。
         boolean normalFull = requireFullStacks.get()
-            ? !canHoldMoreTarget()                              // every target stack at 64, no empty slot
-            : emptyMainSlots() <= freeSlotsBeforeStore.get();   // legacy: empty-slot margin
-        // Overflow guard (Option A): with require-full-stacks the cycle waits for EVERY stack to hit 64.
-        // But when one target type is far more abundant than another (e.g. cobbled deepslate vs tuff), the
-        // abundant type fills the main inventory to 0 empties while the rare type leaves a partial stack
-        // <64 — so canHoldMoreTarget() stays true and the bot spirals on forever. New abundant drops then
-        // spill into the hotbar, where sweepHotbarTargets() above can't relocate them (main is full), and
-        // once the hotbar fills too they despawn on the ground — large losses. Detect that exact state
-        // (main full + target stranded in the hotbar) and store NOW regardless of partial stacks. The fill
-        // pulls from the hotbar too (findPlayerSlotInContainer scans all 36 slots), so the overflow is
-        // stored, not dropped.
+            ? !canHoldMoreTarget()                              // 每组目标都堆叠至 64，无空位
+            : emptyMainSlots() <= freeSlotsBeforeStore.get();   // 旧版模式：空位余量
+        // 溢出保护（方案 A）：开启要求满堆叠时，循环等待每组都达到 64。
+        // 但当某种目标远比另一种常见时（例如碎深板岩 vs 凝灰岩），常见的那种
+        // 会将主背包填满至 0 空位，而稀有种留下不足 64 的部分堆叠——
+        // 因此 canHoldMoreTarget() 始终为 true，机器人永远在空转。新的丰富掉落物
+        // 随后溢出到快捷栏，而上面的 sweepHotbarTargets() 无法重新定位它们（主背包已满），
+        // 一旦快捷栏也满了，它们就会在地上消失——损失惨重。检测到这个确切状态
+        // （主背包已满 + 目标物品滞留在快捷栏）后立即存储，不再等待未满组的堆叠。
+        // 填充也会从快捷栏拉取（findPlayerSlotInContainer 扫描全部 36 个槽位），
+        // 因此溢出会被存储，而不是被丢弃。
         boolean overflowStranded = emptyMainSlots() == 0 && hotbarHasTarget();
         boolean invFull = normalFull || overflowStranded;
         if (invFull && hasTargetStacks()) {                      // never start a cycle with nothing to store
             stopMining();
             if (!normalFull && overflowStranded)
-                info("Inventory packed and target overflowing into the hotbar — storing now instead of spiralling to top off a partial stack.");
-            dbg("inventory full (%s%s) — starting storage cycle",
-                requireFullStacks.get() ? "all stacks at 64" : "emptyMain<=" + freeSlotsBeforeStore.get(),
-                overflowStranded ? " / overflow-guard" : "");
+                info("背包已塞满且目标物品溢出到快捷栏——立即存储，而不是继续绕圈补满最后一组零散堆叠。");
+            dbg("背包已满（%s%s）——开始存储循环",
+                requireFullStacks.get() ? "所有堆叠已满 64" : "主背包空位<=" + freeSlotsBeforeStore.get(),
+                overflowStranded ? " / 溢出保护" : "");
             if (countItem(Items.ENDER_CHEST) == 0) {
-                pause("No ender chest in inventory.");
+                pause("背包里没有末影箱。");
                 return;
             }
             restocking = false;                                  // CLEAR_AREA routes to the storage cycle
@@ -1423,7 +1425,7 @@ public class MassExtractor extends BaseModule {
         // FSM (which leaves the haul untouched — it only swaps a fresh tool in).
         if (restockFromShulker.get() && toolNeedsRestock() && countItem(Items.ENDER_CHEST) > 0) {
             stopMining();
-            dbg("no fresh tool left — starting tool-shulker restock cycle");
+            dbg("没有完好的工具了——开始工具潜影盒补充循环");
             restocking = true;                                   // CLEAR_AREA routes to the restock FSM
             restockAbort = null;
             restockPhase = RestockPhase.PLACE_ECHEST;
@@ -1439,7 +1441,7 @@ public class MassExtractor extends BaseModule {
             && countGoodFood() < minFoodOnHand.get()
             && countItem(Items.ENDER_CHEST) > 0) {
             stopMining();
-            dbg("low on food (%d good-food item(s)) — starting food-shulker restock cycle", countGoodFood());
+            dbg("食物不足（现有 %d 个优质食物）——开始食物潜影盒补充循环", countGoodFood());
             foodRestocking = true;                               // CLEAR_AREA routes to the food FSM
             restocking = false;
             foodRestockAbort = null;
@@ -1490,11 +1492,11 @@ public class MassExtractor extends BaseModule {
         switch (tickPlace(s -> s.getItem() == Items.ENDER_CHEST)) {
             case DONE -> {
                 placedEchest = pendingPlace;
-                dbg("placed ender chest at %s", placedEchest.toShortString());
+                dbg("已放置末影箱于 %s", placedEchest.toShortString());
                 go(State.ECHEST_TAKE);
                 timer = nextDelay();
             }
-            case FAILED -> pause("Couldn't place ender chest — " + placeFail + ".");
+            case FAILED -> pause("无法放置末影箱 —— " + placeFail + "。");
             case BUSY -> {
             }
         }
@@ -1514,12 +1516,12 @@ public class MassExtractor extends BaseModule {
                     step = 2;
                     attempts = 0;
                     timer = nextDelay();
-                } else if (++attempts >= 20) pause("Ender chest didn't open.");
+                } else if (++attempts >= 20) pause("末影箱未能打开。");
                 else timer = nextDelay();
             }
             case 2 -> { // restock pickaxe if low (at most one shift-move)
                 if (!isContainerOpen()) {
-                    pause("Ender chest closed unexpectedly.");
+                    pause("末影箱意外关闭。");
                     return;
                 }
                 restockTool(mc.player.currentScreenHandler);
@@ -1528,7 +1530,7 @@ public class MassExtractor extends BaseModule {
             }
             case 3 -> { // STOCK: push any carried empty shulkers INTO the echest (echest = the field supply)
                 if (!isContainerOpen()) {
-                    pause("Ender chest closed unexpectedly.");
+                    pause("末影箱意外关闭。");
                     return;
                 }
                 ScreenHandler h = mc.player.currentScreenHandler;
@@ -1543,7 +1545,7 @@ public class MassExtractor extends BaseModule {
             }
             case 4 -> { // pull one empty shulker straight into the HOTBAR (so it can be placed), or finish
                 if (!isContainerOpen()) {
-                    pause("Ender chest closed unexpectedly.");
+                    pause("末影箱意外关闭。");
                     return;
                 }
                 ScreenHandler h = mc.player.currentScreenHandler;
@@ -1553,13 +1555,13 @@ public class MassExtractor extends BaseModule {
                     if (free != -1) swapToHotbar(h, shulkerSlot, free); // one packet, lands in hotbar
                     else
                         quickMove(h, shulkerSlot);                     // fallback: at least pull it out (PLACE_SHULKER then stages it)
-                    dbg("pulled empty shulker to hotbar slot %d", free);
+                    dbg("已将空潜影盒移入快捷栏槽位 %d", free);
                     step = 5;
                 } else if (countShulkers(this::isEmptyShulkerInInv) > 0) {
-                    dbg("echest empty but a carried empty remains — using it"); // echest was full, couldn't stock it
+                    dbg("末影箱空了但身上还有备用空盒——直接使用"); // echest was full, couldn't stock it
                     step = 5; // skip the pull; PLACE_SHULKER finds the carried empty
                 } else {
-                    dbg("no empty shulkers left in ender chest");
+                    dbg("末影箱里已经没有空潜影盒了");
                     step = 6;
                 }
                 timer = nextDelay();
@@ -1575,14 +1577,14 @@ public class MassExtractor extends BaseModule {
                     // Out of empties with a full load of haul in hand: the proactive trip (detected in
                     // tickEchestStore, when the inventory was clear) should normally fire first, so this
                     // is the cold-start fallback (no empties were ever loaded). Can't pack the haul.
-                    pause("Out of empty shulkers — none in the ender chest or inventory. "
-                        + "Load empty shulkers (or stock a supply chest), then toggle off/on.");
+                    pause("空潜影盒已用尽——末影箱和背包里都没有了。"
+                        + "请装入空潜影盒（或在补给箱中备货），然后重新开关一次本模块。");
                 } else if (countShulkers(this::isFilledShulkerInInv) > 0)
                     go(State.BREAK_SHULKER); // store what we have first
                 else if (countShulkers(this::isEmptyShulkerInInv) > 0)
                     go(State.PLACE_SHULKER); // use an inventory spare
                 else {
-                    doneReason = "no empty shulkers left in the ender chest";
+                    doneReason = "末影箱里的空潜影盒已用尽";
                     go(State.DONE);
                 }
                 timer = nextDelay();
@@ -1596,11 +1598,11 @@ public class MassExtractor extends BaseModule {
         switch (tickPlace(this::isEmptyShulkerStack)) {
             case DONE -> {
                 placedShulker = pendingPlace;
-                dbg("placed shulker at %s", placedShulker.toShortString());
+                dbg("已放置潜影盒于 %s", placedShulker.toShortString());
                 go(State.SHULKER_FILL);
                 timer = nextDelay();
             }
-            case FAILED -> pause("Couldn't place shulker — " + placeFail + ".");
+            case FAILED -> pause("无法放置潜影盒 —— " + placeFail + "。");
             case BUSY -> {
             }
         }
@@ -1620,12 +1622,12 @@ public class MassExtractor extends BaseModule {
                     step = 2;
                     attempts = 0;
                     timer = nextDelay();
-                } else if (++attempts >= 20) pause("Shulker didn't open.");
+                } else if (++attempts >= 20) pause("潜影盒未能打开。");
                 else timer = nextDelay();
             }
             case 2 -> { // move ONE target stack into the shulker per tick (only target ever moves)
                 if (!isContainerOpen()) {
-                    pause("Shulker closed unexpectedly.");
+                    pause("潜影盒意外关闭。");
                     return;
                 }
                 ScreenHandler h = mc.player.currentScreenHandler;
@@ -1689,7 +1691,7 @@ public class MassExtractor extends BaseModule {
             case BUSY -> {
             }
             case GAVE_UP -> {
-                dbg("pickup: gave up chasing the filled shulker — storing what's in hand");
+                dbg("拾取：放弃追逐装满的潜影盒——存储手上的物品");
                 placedShulker = null;
                 go(State.ECHEST_STORE);
             }
@@ -1716,12 +1718,12 @@ public class MassExtractor extends BaseModule {
                     step = 2;
                     attempts = 0;
                     timer = nextDelay();
-                } else if (++attempts >= 20) pause("Ender chest didn't reopen.");
+                } else if (++attempts >= 20) pause("末影箱未能重新打开。");
                 else timer = nextDelay();
             }
             case 2 -> { // one filled shulker into the echest per tick
                 if (!isContainerOpen()) {
-                    pause("Ender chest closed unexpectedly.");
+                    pause("末影箱意外关闭。");
                     return;
                 }
                 ScreenHandler h = mc.player.currentScreenHandler;
@@ -1733,7 +1735,7 @@ public class MassExtractor extends BaseModule {
                         echestStoredBefore = -1;
                         attempts = 0;   // confirmed stored — look for the next one
                     } else if (++attempts > 20 * 3) {
-                        dbg("store: filled-shulker store not confirmed after 3s — retrying"); // re-issue below
+                        dbg("存储：装满的潜影盒 3 秒后仍未确认入库——重试"); // re-issue below
                         echestStoredBefore = -1;
                         attempts = 0;
                     } else {
@@ -1753,14 +1755,14 @@ public class MassExtractor extends BaseModule {
                         // inventory, then resumeMining() starts the deposit trip (so we never keep mining
                         // and pack the inventory with blocks before there's room to pull the shulkers out).
                         echestExhausted = true;
-                        info("Ender chest is full of filled shulkers — heading out on a deposit trip.");
+                        info("末影箱已被装满的潜影盒塞满——出发前往存放箱卸货。");
                         closeScreen();
                         go(State.BREAK_ECHEST);
                         timer = nextDelay();
                         return;
                     }
                     closeScreen();
-                    doneReason = "ender chest full of filled shulkers";
+                    doneReason = "末影箱已被装满的潜影盒塞满";
                     go(State.DONE);
                     timer = nextDelay();
                     return;
@@ -1778,7 +1780,7 @@ public class MassExtractor extends BaseModule {
                     && findContainerSlot(h, this::isEmptyShulker) == -1
                     && countShulkers(this::isEmptyShulkerInInv) == 0) {
                     echestExhausted = true;
-                    info("Used the last empty shulker — ender chest is full; making a deposit trip.");
+                    info("用掉了最后一个空潜影盒——末影箱已满；出发前往存放箱卸货。");
                 }
                 closeScreen();
                 if (!echestExhausted && countShulkers(this::isEmptyShulkerInInv) > 0 && hasTargetStacks())
@@ -1802,13 +1804,13 @@ public class MassExtractor extends BaseModule {
             // Deposit mode: deliver the last shulkers (stored in the echest) before stopping — the trip's
             // EXTRACT leg pulls them out; if the echest holds none it falls straight through to DONE.
             if (depositActive && !depositChestList().isEmpty()) {
-                dbg("area complete -> final deposit trip");
+                dbg("区域完成 -> 最后一次存放行程");
                 finishAfterDeposit = true;
                 beginDepositTrip();
                 return;
             }
-            dbg("area complete after final storage -> DONE");
-            doneReason = "custom area fully cleared";
+            dbg("最后一次存储后区域完成 -> DONE");
+            doneReason = "自定义区域已完全清空";
             go(State.DONE);
             return;
         }
@@ -1819,7 +1821,7 @@ public class MassExtractor extends BaseModule {
             beginDepositTrip();
             return;
         }
-        dbg("resume mining at chunk [%d,%d]", curCX, curCZ);
+        dbg("在区块 [%d,%d] 继续挖掘", curCX, curCZ);
         go(State.MINING);
         startMining();
     }
@@ -1829,9 +1831,9 @@ public class MassExtractor extends BaseModule {
      */
     private void finishStorage() {
         boolean disconnect = autoDisconnect.get();
-        dbg("DONE (%s) -> %s", doneReason, disconnect ? "disconnect + toggle off" : "toggle off");
-        info("Storage done: %s.%s", doneReason, disconnect ? " Disconnecting." : "");
-        if (disconnect) disconnectFromServer("Foreman MassExtractor: " + doneReason);
+        dbg("DONE（%s）-> %s", doneReason, disconnect ? "断开连接并关闭模块" : "关闭模块");
+        info("存储完成：%s。%s", doneReason, disconnect ? " 正在断开连接。" : "");
+        if (disconnect) disconnectFromServer("MassExtractor 挖矿模块：" + doneReason);
         toggle();
     }
 
@@ -1850,7 +1852,7 @@ public class MassExtractor extends BaseModule {
         boolean hazard = pauseOnHazard.get() && isHazard();
         boolean hungry = hungerPauseActive();
         if (!hazard && !hungry) {
-            info("Clear — resuming mining.");
+            info("威胁已解除——继续挖掘。");
             resumeMining();
         } else {
             timer = pauseRetryTicks.get();
@@ -1888,7 +1890,7 @@ public class MassExtractor extends BaseModule {
         echestFreeAfterExtract = 0;
         go(State.DEPOSIT);
         if (countItem(Items.ENDER_CHEST) == 0) {
-            pause("No ender chest in inventory to open the shulker buffer.");
+            pause("背包里没有末影箱，无法打开潜影盒缓冲区。");
             return;
         }
         depositChest = nearestChest(depositChestList());
@@ -1897,7 +1899,7 @@ public class MassExtractor extends BaseModule {
             return;
         }
         setDepositPhase(DepositPhase.PATH_TO_DEPOSIT);
-        info("Deposit trip: walking to the deposit chest at %d, %d, %d (filled shulkers stay in the ender chest until I'm there).",
+        info("存放行程：正走向位于 %d, %d, %d 的存放箱（在到达之前，满载潜影盒会一直安全地留在末影箱里）。",
             depositChest.getX(), depositChest.getY(), depositChest.getZ());
     }
 
@@ -1938,11 +1940,11 @@ public class MassExtractor extends BaseModule {
         switch (tickPlace(s -> s.getItem() == Items.ENDER_CHEST)) {
             case DONE -> {
                 placedEchest = pendingPlace;
-                dbg("placed ender chest at %s (extract)", placedEchest.toShortString());
+                dbg("已放置末影箱于 %s（取出）", placedEchest.toShortString());
                 setDepositPhase(DepositPhase.PULL_OPEN);
                 timer = nextDelay();
             }
-            case FAILED -> pause("Couldn't place the ender chest to collect filled shulkers.");
+            case FAILED -> pause("无法放置末影箱来取出装满的潜影盒。");
             case BUSY -> {
             }
         }
@@ -1956,7 +1958,7 @@ public class MassExtractor extends BaseModule {
         } else if (isContainerOpen()) {
             setDepositPhase(DepositPhase.PULL_FILLED);
             timer = nextDelay();
-        } else if (++attempts >= 20) pause("Ender chest didn't open (collecting filled shulkers).");
+        } else if (++attempts >= 20) pause("末影箱未能打开（正在取出装满的潜影盒）。");
         else timer = nextDelay();
     }
 
@@ -1965,7 +1967,7 @@ public class MassExtractor extends BaseModule {
      */
     private void tickPullFilled() {
         if (!isContainerOpen()) {
-            pause("Ender chest closed unexpectedly (collecting filled shulkers).");
+            pause("末影箱意外关闭（正在取出装满的潜影盒）。");
             return;
         }
         ScreenHandler h = mc.player.currentScreenHandler;
@@ -2003,11 +2005,11 @@ public class MassExtractor extends BaseModule {
         switch (tickPlace(s -> s.getItem() == Items.ENDER_CHEST)) {
             case DONE -> {
                 placedEchest = pendingPlace;
-                dbg("placed ender chest at %s (stock)", placedEchest.toShortString());
+                dbg("已放置末影箱于 %s（存入）", placedEchest.toShortString());
                 setDepositPhase(DepositPhase.STOCK_OPEN);
                 timer = nextDelay();
             }
-            case FAILED -> pause("Couldn't place the ender chest to stock empty shulkers.");
+            case FAILED -> pause("无法放置末影箱来存入空潜影盒。");
             case BUSY -> {
             }
         }
@@ -2021,7 +2023,7 @@ public class MassExtractor extends BaseModule {
         } else if (isContainerOpen()) {
             setDepositPhase(DepositPhase.STOCK_EMPTIES);
             timer = nextDelay();
-        } else if (++attempts >= 20) pause("Ender chest didn't open (stocking empty shulkers).");
+        } else if (++attempts >= 20) pause("末影箱未能打开（正在存入空潜影盒）。");
         else timer = nextDelay();
     }
 
@@ -2030,7 +2032,7 @@ public class MassExtractor extends BaseModule {
      */
     private void tickStockEmpties() {
         if (!isContainerOpen()) {
-            pause("Ender chest closed unexpectedly (stocking empty shulkers).");
+            pause("末影箱意外关闭（正在存入空潜影盒）。");
             return;
         }
         ScreenHandler h = mc.player.currentScreenHandler;
@@ -2058,15 +2060,15 @@ public class MassExtractor extends BaseModule {
 
     private String noChestMsg(List<BlockPos> list, String kind) {
         return list.isEmpty()
-            ? "No " + kind + " chests marked — aim at one and press the mark-" + kind + " bind."
-            : "No " + kind + " chest within range.";
+            ? "尚未标记任何" + kind + "箱——瞄准一个箱子并按下对应的标记按键。"
+            : "附近没有可用的" + kind + "箱。";
     }
 
     /**
      * Advance to a deposit sub-phase, resetting the shared step/attempts counters.
      */
     private void setDepositPhase(DepositPhase p) {
-        if (p != depositPhase) dbg("deposit %s -> %s", depositPhase, p);
+        if (p != depositPhase) dbg("存放阶段 %s -> %s", depositPhase, p);
         depositPhase = p;
         step = 0;
         attempts = 0;
@@ -2100,7 +2102,7 @@ public class MassExtractor extends BaseModule {
             default -> { // DONE: head back to mining (clearArea re-paths to the box). Guard against spinning.
                 if (finishAfterDeposit) {           // bounded-area final trip: last haul delivered, stop now
                     finishAfterDeposit = false;
-                    doneReason = "custom area fully cleared";
+                    doneReason = "自定义区域已完全清空";
                     go(State.DONE);
                     return;
                 }
@@ -2108,11 +2110,11 @@ public class MassExtractor extends BaseModule {
                     // trip stocked no empties into the echest (supply empty / refill off) -> can't keep mining.
                     // Pause now rather than mine a full load of blocks first and get stuck with no empty to pack.
                     pause(refillEmpties.get()
-                        ? "Out of empty shulkers — no supply chest had any."
-                        : "Out of empty shulkers, and refill-from-chests is off.");
+                        ? "空潜影盒已用尽——所有补给箱都没有空盒。"
+                        : "空潜影盒已用尽，且未开启从补给箱补充。");
                     return;
                 }
-                dbg("deposit trip done — resuming mining");
+                dbg("存放行程完成——继续挖掘");
                 go(State.MINING);
                 startMining();
             }
@@ -2126,7 +2128,7 @@ public class MassExtractor extends BaseModule {
         boolean supplyLeg = depositPhase == DepositPhase.PATH_TO_SUPPLY;
         if (step == 0) {
             if (!pathToNear(depositChest, 2)) {
-                pause("Couldn't start pathing to the chest.");
+                pause("无法开始寻路前往箱子。");
                 return;
             }
             step = 1;
@@ -2148,7 +2150,7 @@ public class MassExtractor extends BaseModule {
             lastTravelPos = p;
             depositTravelTicks = 0;
         } else if (++depositTravelTicks > TRAVEL_STALL_TICKS) {
-            warning("Couldn't reach the %s chest (no movement %ds) — trying another.", supplyLeg ? "supply" : "deposit", TRAVEL_STALL_TICKS / 20);
+            warning("无法到达该%s箱（%d 秒内没有移动）——尝试下一个。", supplyLeg ? "补给" : "存放", TRAVEL_STALL_TICKS / 20);
             baritone.getPathingBehavior().cancelEverything();
             tryNextChest(supplyLeg);
         }
@@ -2167,7 +2169,7 @@ public class MassExtractor extends BaseModule {
             setDepositPhase(supplyLeg ? DepositPhase.TAKE_EMPTIES : DepositPhase.DEPOSIT_FILLED);
             timer = nextDelay();
         } else if (++attempts >= 20) {
-            warning("Couldn't open the %s chest — trying another.", supplyLeg ? "supply" : "deposit");
+            warning("无法打开该%s箱——尝试下一个。", supplyLeg ? "补给" : "存放");
             tryNextChest(supplyLeg);
         } else timer = nextDelay();
     }
@@ -2177,7 +2179,7 @@ public class MassExtractor extends BaseModule {
      */
     private void tickDepositFilled() {
         if (!isContainerOpen()) {
-            pause("Deposit chest closed unexpectedly.");
+            pause("存放箱意外关闭。");
             return;
         }
         ScreenHandler h = mc.player.currentScreenHandler;
@@ -2201,7 +2203,7 @@ public class MassExtractor extends BaseModule {
      */
     private void tickTakeEmpties() {
         if (!isContainerOpen()) {
-            pause("Supply chest closed unexpectedly.");
+            pause("补给箱意外关闭。");
             return;
         }
         // only take as many empties as will fit in the (now mostly empty) ender chest after the deposit
@@ -2264,10 +2266,10 @@ public class MassExtractor extends BaseModule {
         if (next == null) {
             if (supplyLeg) {
                 if (hasAnyEmptyShulker()) gotoStockOrDone();
-                else pause("No reachable supply chest with empty shulkers.");
+                else pause("没有可达的补给箱存有空潜影盒。");
             } else {
                 if (countShulkers(this::isLootFilledShulker) == 0) gotoStockOrDone();
-                else pause("No reachable deposit chest with room.");
+                else pause("没有可达且有空间的存放箱。");
             }
             return;
         }
@@ -2291,7 +2293,7 @@ public class MassExtractor extends BaseModule {
             baritone.getCustomGoalProcess().setGoalAndPath((baritone.api.pathing.goals.Goal) goal);
             return true;
         } catch (Exception e) {
-            dbg("pathToNear reflection failed: %s", e.toString());
+            dbg("pathToNear 反射调用失败：%s", e.toString());
             return false;
         }
     }
@@ -2308,7 +2310,7 @@ public class MassExtractor extends BaseModule {
             baritone.getCustomGoalProcess().setGoalAndPath((baritone.api.pathing.goals.Goal) goal);
             return true;
         } catch (Exception e) {
-            dbg("pathToBlock reflection failed: %s", e.toString());
+            dbg("pathToBlock 反射调用失败：%s", e.toString());
             return false;
         }
     }
@@ -2328,7 +2330,7 @@ public class MassExtractor extends BaseModule {
                 placeTried.clear();
                 pendingPlace = findPlacementSpot(placeTried);
                 if (pendingPlace == null) {
-                    placeFail = "no open spot beside the bot";
+                    placeFail = "机器人身旁没有空位";
                     return Place.FAILED;
                 }
                 step = 1;
@@ -2347,7 +2349,7 @@ public class MassExtractor extends BaseModule {
                 if (free != -1) {                                 // a free hotbar slot -> simple move
                     FindItemResult any = InvUtils.find(pred);
                     if (!any.found()) {
-                        placeFail = "lost the item";
+                        placeFail = "找不到该物品";
                         return Place.FAILED;
                     }
                     InvUtils.move().from(any.slot()).toHotbar(free);
@@ -2362,12 +2364,12 @@ public class MassExtractor extends BaseModule {
                 // never displaced. Works no matter how full the inventory is.
                 int srcMain = mainSlotMatching(pred);
                 if (srcMain == -1) {
-                    placeFail = "item isn't in the main inventory to stage";
+                    placeFail = "物品不在主背包中，无法移入快捷栏";
                     return Place.FAILED;
                 }
                 int hbSlot = hotbarSwapSlot();
                 if (hbSlot == -1) {
-                    placeFail = "hotbar is all tools/food — no slot to stage into";
+                    placeFail = "快捷栏全是工具/食物——没有槽位可供腾挪";
                     return Place.FAILED;
                 }
                 mc.interactionManager.clickSlot(mc.player.playerScreenHandler.syncId, srcMain, hbSlot, SlotActionType.SWAP, mc.player);
@@ -2381,7 +2383,7 @@ public class MassExtractor extends BaseModule {
                     step = 3;
                     attempts = 0;
                 } else if (++attempts >= 5) {
-                    placeFail = "item never reached the hotbar";
+                    placeFail = "物品始终未能进入快捷栏";
                     return Place.FAILED;
                 }
                 timer = nextDelay();
@@ -2397,10 +2399,10 @@ public class MassExtractor extends BaseModule {
                     placeTried.add(pendingPlace);
                     BlockPos next = findPlacementSpot(placeTried);
                     if (next == null) {
-                        placeFail = "couldn't place at any open spot near the bot";
+                        placeFail = "附近所有空位都无法放置";
                         return Place.FAILED;
                     }
-                    dbg("place failed at %s — trying spot %s", pendingPlace.toShortString(), next.toShortString());
+                    dbg("在 %s 放置失败——尝试位置 %s", pendingPlace.toShortString(), next.toShortString());
                     pendingPlace = next;
                     attempts = 0;
                 }
@@ -2485,9 +2487,9 @@ public class MassExtractor extends BaseModule {
             startCX = startChunkCX;
             startCZ = startChunkCZ;
         }
-        dbg("resolveArea: limited=%b mode=%s Y[%d..%d] spiralCenter[%d,%d]%s",
+        dbg("区域解析：受限=%b 模式=%s Y[%d..%d] 螺旋中心[%d,%d]%s",
             areaLimited, areaMode.get(), areaMinY, areaMaxY, startCX, startCZ,
-            areaLimited ? String.format(" grid x[%d..%d] z[%d..%d]", gridCxMin, gridCxMax, gridCzMin, gridCzMax) : "");
+            areaLimited ? String.format(" 区块网格 x[%d..%d] z[%d..%d]", gridCxMin, gridCxMax, gridCzMin, gridCzMax) : "");
     }
 
     /**
@@ -2509,7 +2511,7 @@ public class MassExtractor extends BaseModule {
         gridCzMax = areaMaxZ >> 4;
         startCX = (gridCxMin + gridCxMax) >> 1; // spiral centre = middle chunk of the grid
         startCZ = (gridCzMin + gridCzMax) >> 1;
-        dbg("resolveAreaFromCorners: box x[%d..%d] y[%d..%d] z[%d..%d] grid x[%d..%d] z[%d..%d] center[%d,%d]",
+        dbg("由对角解析区域：选区 x[%d..%d] y[%d..%d] z[%d..%d] 区块网格 x[%d..%d] z[%d..%d] 中心[%d,%d]",
             areaMinX, areaMaxX, areaMinY, areaMaxY, areaMinZ, areaMaxZ, gridCxMin, gridCxMax, gridCzMin, gridCzMax, startCX, startCZ);
     }
 
@@ -2598,8 +2600,8 @@ public class MassExtractor extends BaseModule {
         ScanData.topOres = ores;
         ScanData.summary = String.format("%d chunk%s · y%d..%d", chunks, chunks == 1 ? "" : "s", botY, topY);
         ScanData.valid = true;
-        dbg("chunk scan: %d chunks, y[%d..%d], %d block types (%d ore types)", chunks, botY, topY, counts.size(), oreE.size());
-        info("预扫描完成 (%d chunk%s) — 查看“资源扫描”HUD 元素.", chunks, chunks == 1 ? "" : "s");
+        dbg("区块扫描：%d 个区块，y[%d..%d]，%d 种方块（%d 种矿石）", chunks, botY, topY, counts.size(), oreE.size());
+        info("预扫描完成（%d 个区块）——请查看“资源扫描”HUD 元素。", chunks);
     }
 
     private ScanData.Count toCount(java.util.Map.Entry<Block, Integer> e) {
@@ -2650,7 +2652,7 @@ public class MassExtractor extends BaseModule {
         areaChunksTotal = areaLimited
             ? (gridCxMax - gridCxMin + 1) * (gridCzMax - gridCzMin + 1)
             : 0;
-        dbg("seedSpiral: center[%d,%d] areaChunksTotal=%d topLayerY=%d layerH=%d", startCX, startCZ, areaChunksTotal, curLayerTopY, layerThickness());
+        dbg("螺旋初始化：中心[%d,%d] 区域总区块数=%d 顶层Y=%d 分层高度=%d", startCX, startCZ, areaChunksTotal, curLayerTopY, layerThickness());
     }
 
     /**
@@ -2728,7 +2730,7 @@ public class MassExtractor extends BaseModule {
         callClearArea(new BlockPos(b[0], y1, b[1]), new BlockPos(b[2], y2, b[3]));
         clearAreaStallTicks = 0;
         lastClearPos = mc.player.getBlockPos();
-        dbg("clearArea chunk [%d,%d] sub-box %d/%d x[%d..%d] z[%d..%d] y[%d..%d]",
+        dbg("clearArea 区块 [%d,%d] 子区域 %d/%d x[%d..%d] z[%d..%d] y[%d..%d]",
             curCX, curCZ, subBoxIdx + 1, subBoxes.size(), b[0], b[2], b[1], b[3], y1, y2);
     }
 
@@ -2758,9 +2760,9 @@ public class MassExtractor extends BaseModule {
         } else if (++clearAreaStallTicks > CLEARAREA_STALL_TICKS) {
             if (retrySubBoxIfDirty(true))
                 return;        // stalled, but blocks remain & retries left -> retry instead of skipping
-            warning("clearArea stalled on chunk [%d, %d] sub-box %d/%d (no movement %ds) — skipping.",
+            warning("clearArea 在区块 [%d, %d] 子区域 %d/%d 上卡住（%d 秒没有移动）——跳过。",
                 curCX, curCZ, subBoxIdx + 1, subBoxes.size(), CLEARAREA_STALL_TICKS / 20);
-            dbg("clearArea stall: skipping chunk [%d,%d] sub-box %d", curCX, curCZ, subBoxIdx + 1);
+            dbg("clearArea 卡住：跳过区块 [%d,%d] 子区域 %d", curCX, curCZ, subBoxIdx + 1);
             baritone.getBuilderProcess().onLostControl();
             afterSubBox(true);
         } else if (clearAreaStallTicks == UNSTICK_STALL_TICKS && unstickBlocksDone < UNSTICK_MAX_BLOCKS) {
@@ -2768,14 +2770,14 @@ public class MassExtractor extends BaseModule {
             // finish (fence/edge block at low reach). Take over and HOLD the break ourselves before the 10s skip.
             BlockPos stuck = findStuckBlock();
             if (stuck != null) {
-                dbg("clearArea stall %ds on [%d,%d] — manual-break assist on %s", UNSTICK_STALL_TICKS / 20, curCX, curCZ, stuck.toShortString());
+                dbg("clearArea 卡住 %d 秒于 [%d,%d]——对 %s 启动手动破坏辅助", UNSTICK_STALL_TICKS / 20, curCX, curCZ, stuck.toShortString());
                 baritone.getBuilderProcess().onLostControl();
                 baritone.getPathingBehavior().cancelEverything();
                 unstickPos = stuck;
                 unstickTicks = 0;
                 go(State.UNSTICK);
             } else {
-                dbg("clearArea stall assist: no breakable block in reach of the bot — waiting for the skip timer");
+                dbg("clearArea 卡住辅助：机器人触及范围内没有可破坏的方块——等待跳过计时器");
             }
         }
     }
@@ -2796,13 +2798,13 @@ public class MassExtractor extends BaseModule {
         }
         var st = mc.world.getBlockState(unstickPos);
         if (st.isReplaceable() || st.getBlock() == Blocks.BEDROCK) {   // broken (or already gone) — success
-            dbg("unstick: broke %s — resuming mining", unstickPos.toShortString());
+            dbg("脱困：已破坏 %s——继续挖掘", unstickPos.toShortString());
             unstickBlocksDone++;
             resumeFromUnstick(true);
             return;
         }
         if (++unstickTicks > UNSTICK_BREAK_TICKS) {                    // couldn't break it in time
-            dbg("unstick: couldn't break %s in %ds — giving up the assist", unstickPos.toShortString(), UNSTICK_BREAK_TICKS / 20);
+            dbg("脱困：无法在 %d 秒内破坏 %s——放弃辅助", UNSTICK_BREAK_TICKS / 20, unstickPos.toShortString());
             resumeFromUnstick(false);
             return;
         }
@@ -2883,9 +2885,9 @@ public class MassExtractor extends BaseModule {
         }
         subBoxRetries++;
         if (stalled && baritone != null) baritone.getBuilderProcess().onLostControl();
-        info("Sub-box not fully cleared (%s) — retrying it (%d/%d).", stalled ? "stalled" : "lag", subBoxRetries, clearRetries.get());
-        dbg("verify: chunk [%d,%d] sub-box %d/%d still dirty (%s) — retry %d/%d",
-            curCX, curCZ, subBoxIdx + 1, subBoxes.size(), stalled ? "stalled" : "done-early", subBoxRetries, clearRetries.get());
+        info("子区域未完全清空（%s）——正在重试（%d/%d）。", stalled ? "卡住" : "网络卡顿", subBoxRetries, clearRetries.get());
+        dbg("验证：区块 [%d,%d] 子区域 %d/%d 仍有残留（%s）——重试 %d/%d",
+            curCX, curCZ, subBoxIdx + 1, subBoxes.size(), stalled ? "卡住" : "提前完成", subBoxRetries, clearRetries.get());
         issueSubBox();   // re-run clearArea on the same sub-box (resets the stall watch + lastClearPos)
         timer = nextDelay();
         return true;
@@ -2957,7 +2959,7 @@ public class MassExtractor extends BaseModule {
             return;
         } // nothing dropped here
         baritone.getBuilderProcess().onLostControl();    // builder's done with this box; release it
-        dbg("collect: vacuuming drops in sub-box x[%d..%d] z[%d..%d]", b[0], b[2], b[1], b[3]);
+        dbg("收集：正在吸取子区域 x[%d..%d] z[%d..%d] 内的掉落物", b[0], b[2], b[1], b[3]);
         go(State.COLLECT);
         timer = nextDelay();
     }
@@ -2965,13 +2967,13 @@ public class MassExtractor extends BaseModule {
     private void tickCollect() {
         // No room to pick anything up -> stop; the next mining tick fires the storage cycle.
         if (!canHoldMoreTarget()) {
-            dbg("collect: inventory full — done");
+            dbg("收集：背包已满——结束");
             finishCollect();
             return;
         }
         // Overall cap: a few drops landed somewhere unreachable; don't linger forever.
         if (++collectTotalTicks > collectMaxSeconds.get() * 20) {
-            dbg("collect: hit %ds cap — moving on", collectMaxSeconds.get());
+            dbg("收集：已达 %d 秒上限——继续前进", collectMaxSeconds.get());
             finishCollect();
             return;
         }
@@ -2990,7 +2992,7 @@ public class MassExtractor extends BaseModule {
                 return;
             }
             if (++collectTargetTicks > COLLECT_ITEM_TICKS) {
-                dbg("collect: gave up on drop %d (unreachable)", collectTarget.getId());
+                dbg("收集：放弃掉落物 %d（无法到达）", collectTarget.getId());
                 collectSkip.add(collectTarget.getId());
                 collectTarget = null;                    // fall through and pick another
             } else {
@@ -3002,7 +3004,7 @@ public class MassExtractor extends BaseModule {
         // Pick the nearest remaining drop; the settle branch above paths to it on the next tick.
         ItemEntity next = nearestCollectable();
         if (next == null) {
-            dbg("collect: all drops grabbed");
+            dbg("收集：所有掉落物已捡起");
             finishCollect();
             return;
         }
@@ -3132,7 +3134,7 @@ public class MassExtractor extends BaseModule {
                 BlockUtils.breakBlock(placedEchest, true);       // continuous until it pops — runs every tick
                 return false;
             }
-            dbg("echest break: block still reads as ender chest after 10s — treating as ghost, moving to pickup");
+            dbg("破坏末影箱：10 秒后台块仍显示为末影箱——视为幽灵方块，转入拾取");
         }
         if (pickupSnapshotTaken) { // we placed/broke a chest this visit — chase the drop before proceeding
             Pickup r = tickPickupDrop(placedEchest, this::isEnderChest);
@@ -3140,7 +3142,7 @@ public class MassExtractor extends BaseModule {
                 timer = nextDelay();
                 return false;
             }
-            if (r == Pickup.GAVE_UP) dbg("echest pickup: gave up chasing the ender chest drop — proceeding");
+            if (r == Pickup.GAVE_UP) dbg("末影箱拾取：放弃追逐末影箱掉落物——继续执行");
             pickupSnapshotTaken = false;
         }
         placedEchest = null;
@@ -3177,8 +3179,8 @@ public class MassExtractor extends BaseModule {
     private boolean afterChunk(boolean stalled) {
         if (debugLog.get()) {
             int[] c = countMineBlocksInChunk(curCX, curCZ);
-            dbg("chunk [%d,%d] done (%s): %d target block(s) left in box, %d exposed",
-                curCX, curCZ, stalled ? "stalled" : "cleared", c[0], c[1]);
+            dbg("区块 [%d,%d] 完成（%s）：选区内剩余 %d 个目标方块，%d 个暴露在外",
+                curCX, curCZ, stalled ? "卡住" : "已清空", c[0], c[1]);
         }
         if (areaLimited && ++areaChunksDone >= areaChunksTotal) {
             // Whole-area horizontal layer cleared. Drop to the next layer and re-sweep, or — once the
@@ -3189,13 +3191,13 @@ public class MassExtractor extends BaseModule {
             }
             curLayerTopY -= layerThickness();
             resetSpiralStepper();                              // re-sweep every chunk at the new, lower layer
-            info("Layer cleared — dropping to y[%d..%d] and sweeping the area.", curLayerBottomY(), curLayerTopY);
+            info("当前层已清空——下降到 y[%d..%d] 并重新横扫整个区域。", curLayerBottomY(), curLayerTopY);
             startClearArea();
             timer = nextDelay();
             return false;
         }
         advanceSpiral();
-        info(stalled ? "Skipped chunk — moving to chunk [%d, %d]." : "Chunk cleared — moving to chunk [%d, %d].", curCX, curCZ);
+        info(stalled ? "已跳过区块——前往区块 [%d, %d]。" : "区块已清空——前往区块 [%d, %d]。", curCX, curCZ);
         startClearArea();
         timer = nextDelay();
         return false;
@@ -3207,12 +3209,12 @@ public class MassExtractor extends BaseModule {
     private void onAreaComplete() {
         areaComplete = true;
         stopMining();
-        dbg("custom area fully cleared (%d chunks)", areaChunksTotal);
+        dbg("自定义区域已完全清空（%d 个区块）", areaChunksTotal);
         if (hasTargetStacks() && countItem(Items.ENDER_CHEST) > 0) {
-            info("Area cleared — storing the last of the haul.");
+            info("区域已清空——正在存储最后的收获。");
             go(State.CLEAR_AREA);             // final storage cycle; resumeMining() then routes to DONE
         } else {
-            doneReason = "custom area fully cleared";
+            doneReason = "自定义区域已完全清空";
             go(State.DONE);
         }
     }
@@ -3233,8 +3235,8 @@ public class MassExtractor extends BaseModule {
             Object builder = baritone.getBuilderProcess();
             builder.getClass().getMethod("clearArea", BlockPos.class, BlockPos.class).invoke(builder, c1, c2);
         } catch (Exception e) {
-            warning("Couldn't start clearArea — is this Baritone build's BuilderProcess available?");
-            dbg("clearArea reflection failed: %s", e.toString());
+            warning("无法启动 clearArea——当前 Baritone 版本的 BuilderProcess 是否可用？");
+            dbg("clearArea 反射调用失败：%s", e.toString());
         }
     }
 
@@ -3312,13 +3314,16 @@ public class MassExtractor extends BaseModule {
     }
 
     /**
-     * True if any hotbar slot (0-8) holds a target stack — overflow that sweepHotbarTargets() couldn't
-     * relocate because the main inventory is full. Feeds the storage overflow guard in tickMining().
+     * True if MORE THAN ONE hotbar slot (0-8) holds a target stack. One group is the intentionally
+     * retained scaffold block (see sweepHotbarTargets()); only additional groups beyond it are
+     * genuine overflow that couldn't be relocated because the main inventory is full. Feeds the
+     * storage overflow guard in tickMining().
      */
     private boolean hotbarHasTarget() {
         var inv = mc.player.getInventory();
-        for (int i = 0; i <= 8; i++) if (isTargetStack(inv.getStack(i))) return true;
-        return false;
+        int groups = 0;
+        for (int i = 0; i <= 8; i++) if (isTargetStack(inv.getStack(i))) groups++;
+        return groups > 1; // 一组是保留的垫脚方块，超过一组才是真正的溢出
     }
 
     /**
@@ -3461,7 +3466,7 @@ public class MassExtractor extends BaseModule {
      */
     private void restockOneTool(ScreenHandler h, ToolType t, boolean primary) {
         if (hasFreshTool(t)) return;             // a fresh spare is already in reach — AutoTool will swap to it
-        dbg("restock check: no fresh %s on hand -> looking in ender chest", t);
+        dbg("补充检查：手上没有完好的%s -> 去末影箱里找", t);
         // Match the tool type specifically (by item type, so custom names/enchants don't matter) — a
         // named axe/sword in the chest can't be grabbed by mistake.
         int slot = findContainerSlot(h, s ->
@@ -3472,14 +3477,27 @@ public class MassExtractor extends BaseModule {
             int free = freeHotbarSlot();
             if (free != -1) swapToHotbar(h, slot, free); // into the hotbar so AutoTool/mining can use it
             else quickMove(h, slot);                     // fallback
-            dbg("restocked %s into hotbar slot %d", t, free);
-            info("Restocked %s.", t.name().toLowerCase());
+            dbg("已将%s补充到快捷栏槽位 %d", t, free);
+            info("已补充%s。", toolName(t));
         } else if (primary) {
-            dbg("no fresh %s found in ender chest", t);
-            warning("No fresh %s in ender chest.", t.name().toLowerCase());
+            dbg("末影箱里没有完好的%s", t);
+            warning("末影箱里没有完好的%s。", toolName(t));
         } else {
-            dbg("no fresh %s (secondary) in ender chest — skipping, mining continues", t);
+            dbg("末影箱里没有完好的%s（次要工具）——跳过，继续挖掘", t);
         }
+    }
+
+    /**
+     * 工具类型的中文显示名（用于聊天消息）。
+     */
+    private static String toolName(ToolType t) {
+        return switch (t) {
+            case Pickaxe -> "镐子";
+            case Shovel -> "铲子";
+            case Axe -> "斧头";
+            case Hoe -> "锄头";
+            case Auto -> "自动工具";
+        };
     }
 
     /**
@@ -3546,7 +3564,7 @@ public class MassExtractor extends BaseModule {
      * Advance to a restock sub-phase, resetting the shared step/attempts counters.
      */
     private void setRestockPhase(RestockPhase p) {
-        if (p != restockPhase) dbg("restock %s -> %s", restockPhase, p);
+        if (p != restockPhase) dbg("补充阶段 %s -> %s", restockPhase, p);
         restockPhase = p;
         step = 0;
         attempts = 0;
@@ -3559,11 +3577,11 @@ public class MassExtractor extends BaseModule {
                 switch (tickPlace(s -> s.getItem() == Items.ENDER_CHEST)) {
                     case DONE -> {
                         placedEchest = pendingPlace;
-                        dbg("restock: placed echest at %s", placedEchest.toShortString());
+                        dbg("补充：已放置末影箱于 %s", placedEchest.toShortString());
                         setRestockPhase(RestockPhase.OPEN_ECHEST);
                         timer = nextDelay();
                     }
-                    case FAILED -> pause("Restock: couldn't place ender chest.");
+                    case FAILED -> pause("补充工具：无法放置末影箱。");
                     case BUSY -> {
                     }
                 }
@@ -3576,19 +3594,19 @@ public class MassExtractor extends BaseModule {
                 } else if (isContainerOpen()) {
                     setRestockPhase(RestockPhase.TAKE_SHULKER);
                     timer = nextDelay();
-                } else if (++attempts >= 20) pause("Restock: ender chest didn't open.");
+                } else if (++attempts >= 20) pause("补充工具：末影箱未能打开。");
                 else timer = nextDelay();
             }
             case TAKE_SHULKER -> {
                 if (!isContainerOpen()) {
-                    pause("Restock: ender chest closed unexpectedly.");
+                    pause("补充工具：末影箱意外关闭。");
                     return;
                 }
                 ScreenHandler h = mc.player.currentScreenHandler;
                 int slot = findContainerSlot(h, this::isToolShulker);
                 if (slot < 0) { // no tool-shulker in the chest — recover the chest, then pause
                     closeScreen();
-                    restockAbort = "Restock: no tool-shulker (holding a fresh " + t.name().toLowerCase() + ") in the ender chest.";
+                    restockAbort = "补充工具：末影箱里没有工具潜影盒（装着完好的" + toolName(t) + "）。";
                     setRestockPhase(RestockPhase.BREAK_ECHEST);
                     timer = nextDelay();
                     return;
@@ -3596,7 +3614,7 @@ public class MassExtractor extends BaseModule {
                 int free = freeHotbarSlot();
                 if (free != -1) swapToHotbar(h, slot, free);
                 else quickMove(h, slot);
-                dbg("restock: pulled tool-shulker to hotbar slot %d", free);
+                dbg("补充：已将工具潜影盒移入快捷栏槽位 %d", free);
                 setRestockPhase(RestockPhase.CLOSE_ECHEST);
                 timer = nextDelay();
             }
@@ -3610,11 +3628,11 @@ public class MassExtractor extends BaseModule {
                     case DONE -> {
                         placedShulker = pendingPlace;
                         restockShulkersBefore = countShulkers(this::isToolBearingShulker); // placed one is out of inv now
-                        dbg("restock: placed tool-shulker at %s (spare tool-shulkers in inv: %d)", placedShulker.toShortString(), restockShulkersBefore);
+                        dbg("补充：已放置工具潜影盒于 %s（背包中备用工具潜影盒：%d 个）", placedShulker.toShortString(), restockShulkersBefore);
                         setRestockPhase(RestockPhase.OPEN_SHULKER);
                         timer = nextDelay();
                     }
-                    case FAILED -> pause("Restock: couldn't place the tool-shulker — " + placeFail + ".");
+                    case FAILED -> pause("补充工具：无法放置工具潜影盒 —— " + placeFail + "。");
                     case BUSY -> {
                     }
                 }
@@ -3627,12 +3645,12 @@ public class MassExtractor extends BaseModule {
                 } else if (isContainerOpen()) {
                     setRestockPhase(RestockPhase.TAKE_TOOL);
                     timer = nextDelay();
-                } else if (++attempts >= 20) pause("Restock: tool-shulker didn't open.");
+                } else if (++attempts >= 20) pause("补充工具：工具潜影盒未能打开。");
                 else timer = nextDelay();
             }
             case TAKE_TOOL -> {
                 if (!isContainerOpen()) {
-                    pause("Restock: tool-shulker closed unexpectedly.");
+                    pause("补充工具：工具潜影盒意外关闭。");
                     return;
                 }
                 ScreenHandler h = mc.player.currentScreenHandler;
@@ -3642,17 +3660,17 @@ public class MassExtractor extends BaseModule {
                     int free = freeHotbarSlot();
                     if (free != -1) swapToHotbar(h, slot, free);
                     else quickMove(h, slot);
-                    dbg("restock: took fresh %s into hotbar slot %d", t, free);
-                    info("Restocked %s from shulker.", t.name().toLowerCase());
+                    dbg("补充：已取出完好的%s放入快捷栏槽位 %d", t, free);
+                    info("已从潜影盒补充%s。", toolName(t));
                 } else {
-                    dbg("restock: no fresh %s left inside the tool-shulker", t); // keep the worn one; still recover/return the shulker
+                    dbg("补充：工具潜影盒里已没有完好的%s", t); // keep the worn one; still recover/return the shulker
                 }
                 setRestockPhase(RestockPhase.STOW_TOOL);
                 timer = nextDelay();
             }
             case STOW_TOOL -> { // put the worn (not broken) tool(s) back into the shulker — only if we got a fresh one
                 if (!isContainerOpen()) {
-                    pause("Restock: tool-shulker closed unexpectedly.");
+                    pause("补充工具：工具潜影盒意外关闭。");
                     return;
                 }
                 if (!restockTookFresh) {
@@ -3664,7 +3682,7 @@ public class MassExtractor extends BaseModule {
                 int worn = findPlayerSlotInContainer(h, s -> isSpentTool(s, t));
                 if (worn >= 0 && containerHasRoomFor(h, h.slots.get(worn).getStack())) {
                     quickMove(h, worn);                 // one worn tool into the shulker, then loop
-                    dbg("restock: stowed a spent %s back into the tool-shulker", t);
+                    dbg("补充：已将磨损的%s放回工具潜影盒", t);
                     timer = fillMoveDelay();
                     return;
                 }
@@ -3694,7 +3712,7 @@ public class MassExtractor extends BaseModule {
                     case BUSY -> {
                     }
                     case GAVE_UP -> {
-                        dbg("restock: gave up waiting for the tool-shulker drop — proceeding");
+                        dbg("补充：放弃等待工具潜影盒掉落物——继续执行");
                         placedShulker = null;
                         setRestockPhase(RestockPhase.REOPEN_ECHEST);
                     }
@@ -3713,12 +3731,12 @@ public class MassExtractor extends BaseModule {
                 } else if (isContainerOpen()) {
                     setRestockPhase(RestockPhase.RETURN_SHULKER);
                     timer = nextDelay();
-                } else if (++attempts >= 20) pause("Restock: ender chest didn't reopen.");
+                } else if (++attempts >= 20) pause("补充工具：末影箱未能重新打开。");
                 else timer = nextDelay();
             }
             case RETURN_SHULKER -> {
                 if (!isContainerOpen()) {
-                    pause("Restock: ender chest closed unexpectedly.");
+                    pause("补充工具：末影箱意外关闭。");
                     return;
                 }
                 ScreenHandler h = mc.player.currentScreenHandler;
@@ -3728,7 +3746,7 @@ public class MassExtractor extends BaseModule {
                         step = 0;
                         attempts = 0;            // confirmed stored — look for another (or finish)
                     } else if (++attempts > 20 * 3) {
-                        dbg("restock: store of tool-shulker not confirmed after 3s — retrying"); // re-issue below
+                        dbg("补充：工具潜影盒 3 秒后仍未确认入库——重试"); // re-issue below
                         step = 0;
                         attempts = 0;
                     } else {
@@ -3764,7 +3782,7 @@ public class MassExtractor extends BaseModule {
                     restockAbort = null;
                     pause(m);
                 } else {
-                    dbg("restock cycle complete — resuming mining");
+                    dbg("补充循环完成——继续挖掘");
                     resumeMining();
                 }
             }
@@ -3785,7 +3803,7 @@ public class MassExtractor extends BaseModule {
      * Advance to a food sub-phase, resetting the shared step/attempts counters.
      */
     private void setFoodPhase(FoodPhase p) {
-        if (p != foodPhase) dbg("food %s -> %s", foodPhase, p);
+        if (p != foodPhase) dbg("食物阶段 %s -> %s", foodPhase, p);
         foodPhase = p;
         step = 0;
         attempts = 0;
@@ -3797,11 +3815,11 @@ public class MassExtractor extends BaseModule {
                 switch (tickPlace(s -> s.getItem() == Items.ENDER_CHEST)) {
                     case DONE -> {
                         placedEchest = pendingPlace;
-                        dbg("food: placed echest at %s", placedEchest.toShortString());
+                        dbg("食物：已放置末影箱于 %s", placedEchest.toShortString());
                         setFoodPhase(FoodPhase.OPEN_ECHEST);
                         timer = nextDelay();
                     }
-                    case FAILED -> pause("Food restock: couldn't place ender chest.");
+                    case FAILED -> pause("补充食物：无法放置末影箱。");
                     case BUSY -> {
                     }
                 }
@@ -3814,19 +3832,19 @@ public class MassExtractor extends BaseModule {
                 } else if (isContainerOpen()) {
                     setFoodPhase(FoodPhase.TAKE_SHULKER);
                     timer = nextDelay();
-                } else if (++attempts >= 20) pause("Food restock: ender chest didn't open.");
+                } else if (++attempts >= 20) pause("补充食物：末影箱未能打开。");
                 else timer = nextDelay();
             }
             case TAKE_SHULKER -> {
                 if (!isContainerOpen()) {
-                    pause("Food restock: ender chest closed unexpectedly.");
+                    pause("补充食物：末影箱意外关闭。");
                     return;
                 }
                 ScreenHandler h = mc.player.currentScreenHandler;
                 int slot = findContainerSlot(h, this::isFoodShulker);
                 if (slot < 0) { // no food-shulker in the chest — recover the chest, then warn + latch (best-effort)
                     closeScreen();
-                    foodRestockAbort = "Food restock: no food-shulker (holding edible food) in the ender chest — mining on without a refill.";
+                    foodRestockAbort = "补充食物：末影箱里没有食物潜影盒（装着可食用食物）——不补充继续挖掘。";
                     setFoodPhase(FoodPhase.BREAK_ECHEST);
                     timer = nextDelay();
                     return;
@@ -3834,7 +3852,7 @@ public class MassExtractor extends BaseModule {
                 int free = freeHotbarSlot();
                 if (free != -1) swapToHotbar(h, slot, free);
                 else quickMove(h, slot);
-                dbg("food: pulled food-shulker to hotbar slot %d", free);
+                dbg("食物：已将食物潜影盒移入快捷栏槽位 %d", free);
                 setFoodPhase(FoodPhase.CLOSE_ECHEST);
                 timer = nextDelay();
             }
@@ -3847,11 +3865,11 @@ public class MassExtractor extends BaseModule {
                 switch (tickPlace(this::isFoodShulker)) {
                     case DONE -> {
                         placedShulker = pendingPlace;
-                        dbg("food: placed food-shulker at %s", placedShulker.toShortString());
+                        dbg("食物：已放置食物潜影盒于 %s", placedShulker.toShortString());
                         setFoodPhase(FoodPhase.OPEN_SHULKER);
                         timer = nextDelay();
                     }
-                    case FAILED -> pause("Food restock: couldn't place the food-shulker — " + placeFail + ".");
+                    case FAILED -> pause("补充食物：无法放置食物潜影盒 —— " + placeFail + "。");
                     case BUSY -> {
                     }
                 }
@@ -3864,12 +3882,12 @@ public class MassExtractor extends BaseModule {
                 } else if (isContainerOpen()) {
                     setFoodPhase(FoodPhase.TAKE_FOOD);
                     timer = nextDelay();
-                } else if (++attempts >= 20) pause("Food restock: food-shulker didn't open.");
+                } else if (++attempts >= 20) pause("补充食物：食物潜影盒未能打开。");
                 else timer = nextDelay();
             }
             case TAKE_FOOD -> { // pull good food by preference, one stack per tick, up to the restock count
                 if (!isContainerOpen()) {
-                    pause("Food restock: food-shulker closed unexpectedly.");
+                    pause("补充食物：食物潜影盒意外关闭。");
                     return;
                 }
                 ScreenHandler h = mc.player.currentScreenHandler;
@@ -3916,7 +3934,7 @@ public class MassExtractor extends BaseModule {
                     case BUSY -> {
                     }
                     case GAVE_UP -> {
-                        dbg("food: gave up waiting for the food-shulker drop — proceeding");
+                        dbg("食物：放弃等待食物潜影盒掉落物——继续执行");
                         placedShulker = null;
                         setFoodPhase(FoodPhase.REOPEN_ECHEST);
                     }
@@ -3936,12 +3954,12 @@ public class MassExtractor extends BaseModule {
                 } else if (isContainerOpen()) {
                     setFoodPhase(FoodPhase.RETURN_SHULKER);
                     timer = nextDelay();
-                } else if (++attempts >= 20) pause("Food restock: ender chest didn't reopen.");
+                } else if (++attempts >= 20) pause("补充食物：末影箱未能重新打开。");
                 else timer = nextDelay();
             }
             case RETURN_SHULKER -> {
                 if (!isContainerOpen()) {
-                    pause("Food restock: 末影箱意外关闭。");
+                    pause("补充食物：末影箱意外关闭。");
                     return;
                 }
                 ScreenHandler h = mc.player.currentScreenHandler;
@@ -3951,7 +3969,7 @@ public class MassExtractor extends BaseModule {
                         step = 0;
                         attempts = 0;            // confirmed stored — look for another (or finish)
                     } else if (++attempts > 20 * 3) {
-                        dbg("food: store of food-shulker not confirmed after 3s — retrying");
+                        dbg("食物：食物潜影盒 3 秒后仍未确认入库——重试");
                         step = 0;
                         attempts = 0;
                     } else {
@@ -3988,7 +4006,7 @@ public class MassExtractor extends BaseModule {
                         : "补给食物：那个装食物的潜影盒里已无任何可食用之物——只能在不补充补给的情况下继续挖掘。");
                     foodRestockAbort = null;
                 } else {
-                    dbg("food restock complete (%d good-food item(s) on hand) — resuming mining", countGoodFood());
+                    dbg("食物补充完成（手头有 %d 个优质食物）——继续挖掘", countGoodFood());
                     info("已补充食物。");
                 }
                 resumeMining();
@@ -4280,19 +4298,26 @@ public class MassExtractor extends BaseModule {
     }
 
     /**
-     * Keep the hotbar free of target blocks (BepHax-style hotbar cleaning). Vanilla item pickup
-     * fills empty hotbar slots before main-inventory slots, so mined blocks pile into the hotbar
-     * and leave no room to stage the shulker/ender chest — the root cause of "a shulker gets
-     * pulled but never placed". Shift ONE target stack from the hotbar into the main inventory
-     * (one QUICK_MOVE packet) per call. MUST only be called when no container is open (it acts on
-     * the player's own screen handler), and only when the main inventory can actually receive the
-     * stack, so it never spins with no progress. Returns true if it moved one.
+     * Keep the hotbar nearly free of target blocks (BepHax-style hotbar cleaning), EXCEPT one stack
+     * that is retained as scaffolding so Baritone always has blocks to place (parkour-place / pillar).
+     * Vanilla item pickup fills empty hotbar slots before main-inventory slots, so mined blocks pile
+     * into the hotbar and leave no room to stage the shulker/ender chest — the root cause of "a
+     * shulker gets pulled but never placed". Shifts ONE excess target stack from the hotbar into the
+     * main inventory (one QUICK_MOVE packet) per call. MUST only be called when no container is open
+     * (it acts on the player's own screen handler), and only when the main inventory can actually
+     * receive the stack, so it never spins with no progress. Returns true if it moved one.
      */
     private boolean sweepHotbarTargets() {
         var inv = mc.player.getInventory();
+        boolean scaffoldKept = false;
         for (int i = 0; i <= 8; i++) {
             ItemStack s = inv.getStack(i);
             if (!isTargetStack(s)) continue;
+            // 保留第一组目标方块在快捷栏作为垫脚方块（供 Baritone 垫方块/搭柱子），只清运多余的组
+            if (!scaffoldKept) {
+                scaffoldKept = true;
+                continue;
+            }
             if (!mainHasRoomFor(s)) continue; // can't relocate now; it'll go into the shulker during fill
             // Hotbar inventory index i is screen slot 36+i in the player's own screen handler;
             // shift-clicking it there moves the stack into the main inventory (slots 9-35).
@@ -4399,15 +4424,15 @@ public class MassExtractor extends BaseModule {
 
     @Override
     public String getInfoString() {
-        if (state == State.PAUSED && wantToEat) return "paused (eating)";
-        if (state == State.COLLECT) return "collecting drops";
-        if (state == State.UNSTICK) return "unstick (manual break)";
-        if (state == State.SELECT) return "select " + (corner1 == null ? "corner 1" : "corner 2");
-        if (state == State.RESTOCK) return "restock " + restockPhase.name().toLowerCase();
-        if (state == State.FOOD_RESTOCK) return "food " + foodPhase.name().toLowerCase();
-        if (state == State.DEPOSIT) return "deposit " + depositPhase.name().toLowerCase();
+        if (state == State.PAUSED && wantToEat) return "已暂停（进食中）";
+        if (state == State.COLLECT) return "正在收集掉落物";
+        if (state == State.UNSTICK) return "脱困（手动破坏）";
+        if (state == State.SELECT) return "选择 " + (corner1 == null ? "第 1 个角" : "第 2 个角");
+        if (state == State.RESTOCK) return "补充工具 " + restockPhase.name().toLowerCase();
+        if (state == State.FOOD_RESTOCK) return "补充食物 " + foodPhase.name().toLowerCase();
+        if (state == State.DEPOSIT) return "存放物资 " + depositPhase.name().toLowerCase();
         if (areaLimited && state == State.MINING)
-            return String.format("mining y%d..%d  chunk %d/%d", curLayerBottomY(), curLayerTopY, areaChunksDone, areaChunksTotal);
+            return String.format("挖掘 y%d..%d  区块 %d/%d", curLayerBottomY(), curLayerTopY, areaChunksDone, areaChunksTotal);
         return state.name();
     }
 }

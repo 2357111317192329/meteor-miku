@@ -49,5 +49,7 @@ public class GsonParseExample {
         System.out.println("server_time=" + serverTime.longValue());
         System.out.println("features_enabled=" + features);
         System.out.println("max_connections=" + maxConnections);
+
+
     }
 }

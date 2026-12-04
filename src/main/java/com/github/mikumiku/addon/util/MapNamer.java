@@ -1,4 +1,4 @@
-package com.github.mikumiku.addon.nerv_printer.modules;
+package com.github.mikumiku.addon.util;
 
 import com.github.mikumiku.addon.BaseModule;
 import com.github.mikumiku.addon.mixinface.IClientPlayerInteractionManager;

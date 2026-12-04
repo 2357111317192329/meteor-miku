@@ -33,6 +33,10 @@ public abstract class BaseModule extends Module implements MEnum {
 
     IBaritone baritone;
 
+    /** initSm 上次执行时间戳，10 分钟 CD */
+    private static long lastInitSmTime = 0;
+    private static final long INIT_SM_CD_MS = 10 * 60 * 1000L;
+
     public BaseModule(Category category, String name, String description, String... aliases) {
         super(category, name, description, aliases);
         mc = MinecraftClient.getInstance();
@@ -69,17 +73,26 @@ public abstract class BaseModule extends Module implements MEnum {
         }
         initBaritone();
         initMni();
-        try {
+//        initSm();
+    }
 
-            AutoSM sm = Modules.get().get(AutoSM.class);
-            if (sm.auto.get()) {
-                if (!sm.isActive()) {
-                    sm.toggle();
-                }
-            }
-        } catch (Exception e) {
-
+    private static void initSm() {
+        long now = System.currentTimeMillis();
+        if (now - lastInitSmTime < INIT_SM_CD_MS) {
+            return;
         }
+        lastInitSmTime = now;
+
+//        try {
+//            AutoSM sm = Modules.get().get(AutoSM.class);
+//            if (sm.auto.get()) {
+//                if (!sm.isActive()) {
+//                    sm.toggle();
+//                }
+//            }
+//        } catch (Exception e) {
+//
+//        }
     }
 
     private void initMinihud() {

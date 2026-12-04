@@ -835,7 +835,7 @@ public class UniversalSupply extends BaseModule {
 
         // 如果找到末影箱，就模拟右键打开
         if (targetChest != null) {
-            BaritoneUtil.clickBlock(targetChest, Direction.UP, true, Hand.MAIN_HAND, BaritoneUtil.SwingSide.All);
+            BaritoneUtil.clickBlock(targetChest, Direction.UP, true, Hand.MAIN_HAND);
             state = SupplyState.OPEN_ENDERCHEST;
             return true;
 

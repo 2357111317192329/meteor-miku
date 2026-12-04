@@ -152,7 +152,7 @@ public class Scaffold extends BaseModule {
     /**
      * 位置缓存管理器，防止短时间重复放置
      */
-    private final PositionCache positionCache = new PositionCache(1000L); // 1秒过期
+    private final PositionCache positionCache = new PositionCache(500L); // 1秒过期
 
     public Scaffold() {
         super(CATEGORY_MIKU_BUILD, "自动搭路", "scaffold. 自动在你脚下放置方块搭路.");

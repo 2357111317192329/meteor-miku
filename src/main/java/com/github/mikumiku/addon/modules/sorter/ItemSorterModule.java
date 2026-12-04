@@ -749,7 +749,7 @@ public class ItemSorterModule extends BaseModule {
         if (mc.interactionManager == null || mc.player == null) return;
 
         // 使用交互工具打开箱子
-        BaritoneUtil.clickBlock(pos, Direction.UP, true, Hand.MAIN_HAND, BaritoneUtil.SwingSide.All);
+        BaritoneUtil.clickBlock(pos, Direction.UP, true, Hand.MAIN_HAND);
     }
 
     private void withdrawAllItems(GenericContainerScreenHandler handler) {

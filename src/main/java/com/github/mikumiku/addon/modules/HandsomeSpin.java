@@ -261,7 +261,7 @@ public class HandsomeSpin extends BaseModule {
 
         // 执行挥手动画
         // 发送挥手包到服务器确保其他玩家也能看到
-        BaritoneUtil.swingHand(handToSwing, BaritoneUtil.SwingSide.All);
+        BaritoneUtil.swingHand(handToSwing );
     }
 
     /**

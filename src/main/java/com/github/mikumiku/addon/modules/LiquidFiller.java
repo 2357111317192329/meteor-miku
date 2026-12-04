@@ -1,9 +1,7 @@
 package com.github.mikumiku.addon.modules;
 
 import com.github.mikumiku.addon.BaseModule;
-import com.github.mikumiku.addon.util.BagUtil;
-import com.github.mikumiku.addon.util.BaritoneUtil;
-import com.github.mikumiku.addon.util.PositionCache;
+import com.github.mikumiku.addon.util.*;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.utils.Utils;
@@ -15,9 +13,12 @@ import net.minecraft.block.Blocks;
 import net.minecraft.fluid.Fluid;
 import net.minecraft.fluid.Fluids;
 import net.minecraft.item.BlockItem;
+import net.minecraft.item.Items;
+import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
 
 import java.util.ArrayList;
@@ -31,7 +32,7 @@ public class LiquidFiller extends BaseModule {
     /**
      * 失败位置缓存管理器，记录放置失败的位置
      */
-    private final PositionCache failedCache = new PositionCache(2000L); // 2秒过期
+    private final PositionCache failedCache = new PositionCache(500L); // 2秒过期
 
 
     private final Setting<PlaceIn> placeInLiquids = sgGeneral.add(new EnumSetting.Builder<PlaceIn>()
@@ -45,6 +46,13 @@ public class LiquidFiller extends BaseModule {
         .name("形状")
         .description("放置算法的形状。")
         .defaultValue(Shape.Sphere)
+        .build()
+    );
+
+    private final Setting<Boolean> useBucket = sgGeneral.add(new BoolSetting.Builder()
+        .name("空桶抽取")
+        .description("当某个液体源方块周围没有可依附的支撑面、无法放置方块时，尝试用空桶直接将其抽取，与放置方块同时工作。")
+        .defaultValue(false)
         .build()
     );
 
@@ -82,7 +90,7 @@ public class LiquidFiller extends BaseModule {
 
     private final Setting<Integer> maxBlocksPerTick = sgGeneral.add(new IntSetting.Builder()
         .name("每刻最大方块数")
-        .description("每游戏刻尝试放置的最大方块数。")
+        .description("每游戏刻尝试放置/抽取的最大方块数（放置和抽取共用这一限制）。")
         .defaultValue(1)
         .min(1)
         .sliderRange(1, 10)
@@ -133,7 +141,7 @@ public class LiquidFiller extends BaseModule {
     private int timer;
 
     public LiquidFiller() {
-        super(CATEGORY_MIKU_BUILD, "自动填水填海", "自动将方块放置在您范围内的水源方块内。");
+        super(CATEGORY_MIKU_BUILD, "自动填水填海", "自动将方块放置在您范围内的水源方块内，必要时可用空桶抽取。");
     }
 
     @Override
@@ -164,14 +172,22 @@ public class LiquidFiller extends BaseModule {
         double pY = mc.player.getY();
         double pZ = mc.player.getZ();
 
-        // 查找包含方块的槽位
-        int itemSlot = -1;
+        // 查找包含方块的槽位（用于放置）
+        int blockItemSlot;
         if (listMode.get() == ListMode.Whitelist) {
-            itemSlot = BagUtil.findItemInventorySlot(itemStack -> itemStack.getItem() instanceof BlockItem && whitelist.get().contains(Block.getBlockFromItem(itemStack.getItem())));
+            blockItemSlot = BagUtil.findItemInventorySlot(itemStack -> itemStack.getItem() instanceof BlockItem && whitelist.get().contains(Block.getBlockFromItem(itemStack.getItem())));
         } else {
-            itemSlot = BagUtil.findItemInventorySlot(itemStack -> itemStack.getItem() instanceof BlockItem && !blacklist.get().contains(Block.getBlockFromItem(itemStack.getItem())));
+            blockItemSlot = BagUtil.findItemInventorySlot(itemStack -> itemStack.getItem() instanceof BlockItem && !blacklist.get().contains(Block.getBlockFromItem(itemStack.getItem())));
         }
-        if (itemSlot == -1) return;
+
+        // 查找空桶槽位（用于抽取，仅在开关打开时查找）
+        int bucketItemSlot = -1;
+        if (useBucket.get()) {
+            bucketItemSlot = BagUtil.findItemInventorySlot(itemStack -> itemStack.getItem() == Items.BUCKET);
+        }
+
+        // 两种手段都没有可用物品，本刻无事可做
+        if (blockItemSlot == -1 && bucketItemSlot == -1) return;
 
         // 遍历玩家周围的方块
         BlockIterator.register((int) Math.ceil(placeRange.get() + 1), (int) Math.ceil(placeRange.get()), (blockPos, blockState) -> {
@@ -184,7 +200,7 @@ public class LiquidFiller extends BaseModule {
             // 检查射线投射和范围
             if (isOutOfRange(blockPos)) return;
 
-            // 检查方块是否为液体源方块并设置为待填充
+            // 检查方块是否为液体源方块并设置为待处理
             Fluid fluid = blockState.getFluidState().getFluid();
 
             if ((placeInLiquids.get() == PlaceIn.Both && (fluid != Fluids.WATER && fluid != Fluids.LAVA))
@@ -192,18 +208,15 @@ public class LiquidFiller extends BaseModule {
                 || (placeInLiquids.get() == PlaceIn.Lava && fluid != Fluids.LAVA))
                 return;
 
-            // 检查玩家是否可以在该位置放置方块
-            if (!BaritoneUtil.canPlace(blockPos)) {
-                return;
-            }
             if (bub.get() && blockState.isOf(Blocks.BUBBLE_COLUMN)) {
                 return;
             }
-            // 添加方块
+            // 添加方块，是否能放置/抽取留到处理阶段再判断
             blocks.add(blockPos.mutableCopy());
         });
 
-        int finalItemSlot = itemSlot;
+        int finalBlockItemSlot = blockItemSlot;
+        int finalBucketItemSlot = bucketItemSlot;
         BlockIterator.after(() -> {
             // 排序方块
             if (sortMode.get() == SortMode.TopDown || sortMode.get() == SortMode.BottomUp)
@@ -211,30 +224,63 @@ public class LiquidFiller extends BaseModule {
             else if (sortMode.get() != SortMode.None)
                 blocks.sort(Comparator.comparingDouble(value -> Utils.squaredDistance(pX, pY, pZ, value.getX() + 0.5, value.getY() + 0.5, value.getZ() + 0.5) * (sortMode.get() == SortMode.Closest ? 1 : -1)));
 
-            // 放置方块并清除放置位置
+            // 放置/抽取方块并清除处理位置
             int count = 0;
             for (BlockPos pos : blocks) {
                 if (count >= maxBlocksPerTick.get()) {
                     break;
                 }
 
-                if (!canPlaceNormally(pos)) {
-                    // 记录为无法放置
+                // 优先尝试正常放置方块（需要有方块可用、且周围有支撑面）
+                boolean canPlaceHere = finalBlockItemSlot != -1 && BaritoneUtil.canPlace(pos) && canPlaceNormally(pos);
+
+                if (canPlaceHere) {
+                    BagUtil.doSwap(finalBlockItemSlot);
+                    BaritoneUtil.placeBlock(pos);
+                    BagUtil.doSwap(finalBlockItemSlot);
+
                     failedCache.addToCache(pos);
-                    continue; // 跳过该位置
+                    count++;
+                    continue;
                 }
 
+                // 放置失败（通常是没有支撑面），若开启了空桶抽取且该位置是液体源方块，尝试用桶抽取
+                boolean canBucketHere = finalBucketItemSlot != -1 && mc.world.getFluidState(pos).isStill();
+                if (canBucketHere) {
+                    if (useBucketOn(pos, finalBucketItemSlot)) {
+                        count++;
+                    }
+                    // 若因转头请求被更高优先级占用而失败，不加入失败缓存，等待下一刻重试
+                    continue;
+                }
 
-                BagUtil.doSwap(finalItemSlot);
-                BaritoneUtil.placeBlock(pos);
-                BagUtil.doSwap(finalItemSlot);
-
+                // 两种手段都无法处理该位置，记录为无法处理
                 failedCache.addToCache(pos);
-
-                count++;
             }
             blocks.clear();
         });
+    }
+
+    /**
+     * 使用空桶朝指定位置的液体源方块进行右键交互（抽取）。
+     *
+     * @param pos  目标液体源方块的位置
+     * @param slot 空桶所在的物品栏槽位
+     * @return 是否成功执行了本次交互（转头请求被占用时返回 false）
+     */
+    private boolean useBucketOn(BlockPos pos, int slot) {
+        Vec3d hitPos = pos.toCenterPos();
+        boolean rot = RotationManager.getInstance().register(new Rotation(hitPos).setPriority(10));
+        if (!rot) {
+            return false;
+        }
+
+        BagUtil.doSwap(slot);
+        mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+        BagUtil.doSwap(slot);
+
+        failedCache.addToCache(pos);
+        return true;
     }
 
     public enum PlaceIn {

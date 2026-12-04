@@ -167,7 +167,7 @@ public class HighwayBlocker extends BaseModule {
     /**
      * 位置缓存管理器，防止短时间重复放置
      */
-    private final PositionCache positionCache = new PositionCache(1000L); // 1秒过期
+    private final PositionCache positionCache = new PositionCache(500L); // 1秒过期
 
     public HighwayBlocker() {
         super(CATEGORY_MIKU_BUILD, "高速堵路者", "自动在下界放置方块堵塞高速路, 建议配合[一键补给]、[自动走路] 一起使用。");

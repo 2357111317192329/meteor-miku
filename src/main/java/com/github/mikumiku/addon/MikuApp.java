@@ -6,7 +6,7 @@ import com.github.mikumiku.addon.hud.HudMiku;
 import com.github.mikumiku.addon.hud.PotCountHud;
 import com.github.mikumiku.addon.modules.*;
 import com.github.mikumiku.addon.modules.sorter.ItemSorterModule;
-import com.github.mikumiku.addon.nerv_printer.modules.MapNamer;
+import com.github.mikumiku.addon.util.MapNamer;
 import com.github.mikumiku.addon.util.DebugModule;
 import com.github.mikumiku.addon.util.timer.TickTimerManager;
 import lombok.extern.slf4j.Slf4j;
@@ -64,6 +64,7 @@ public class MikuApp {
         modules.add(new RoadBuilder());
         modules.add(new SelfTrapPlusPlus());
         modules.add(new AutoSM());
+        modules.add(new AutoChat());
         modules.add(new AutoLoginPlus());
         modules.add(new NetherSearchArea());
         modules.add(new NoFall());
@@ -90,13 +91,14 @@ public class MikuApp {
 
         modules.add(new UserGuide());
         modules.add(new AutoSlab());
+        modules.add(new AutoGrid());
         modules.add(new FishingRodFace());
         modules.add(new KillAuraMiku());
         modules.add(new PearlMark());
         modules.add(new UniversalSupply());
 //        modules.add(new CometTunnel());
 //        modules.add(new UniversalSupplySystem());
-        modules.add(new ExtendedFirework());
+//        modules.add(new ExtendedFirework());
         modules.add(new Phase());
         modules.add(new AutoCrystal());
         modules.add(new AutoSpray());
@@ -131,6 +133,7 @@ public class MikuApp {
         Modules.get().add(new AutoChorusFruit());
         Modules.get().add(new DeathAutoCommand());
         Modules.get().add(new MassExtractor());
+        Modules.get().add(new AutoMinecart());
         modules.add(new HeadlessModule(BaseModule.CATEGORY_MIKU_PRO, "药水显示", "在顶部点击Hud-Edit, 然后右键添加， 添加出来后右键元素可以设置"));
 
 //        modules.add(new HeadlessModule(CATEGORY_MIKU_PRO, "赶路助手", "一键"));

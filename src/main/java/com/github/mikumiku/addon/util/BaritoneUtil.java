@@ -17,7 +17,6 @@ import net.minecraft.entity.decoration.EndCrystalEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.projectile.thrown.ExperienceBottleEntity;
 import net.minecraft.item.Item;
-import net.minecraft.network.packet.c2s.play.HandSwingC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerInteractBlockC2SPacket;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.ActionResult;
@@ -56,16 +55,6 @@ public class BaritoneUtil {
         Blocks.CRAFTER,
         Blocks.JUKEBOX,
         Blocks.DECORATED_POT,
-        Blocks.BIRCH_TRAPDOOR,
-        Blocks.BAMBOO_TRAPDOOR,
-        Blocks.DARK_OAK_TRAPDOOR,
-        Blocks.CHERRY_TRAPDOOR,
-        Blocks.OAK_TRAPDOOR,
-        Blocks.SPRUCE_TRAPDOOR,
-        Blocks.JUNGLE_TRAPDOOR,
-        Blocks.WARPED_TRAPDOOR,
-        Blocks.CRIMSON_TRAPDOOR,
-        Blocks.MANGROVE_TRAPDOOR,
         Blocks.ANVIL,
         Blocks.REPEATER,
         Blocks.COMPARATOR,
@@ -75,23 +64,7 @@ public class BaritoneUtil {
         Blocks.HOPPER,
         Blocks.DROPPER,
         Blocks.DISPENSER,
-        Blocks.ACACIA_TRAPDOOR,
         Blocks.ENCHANTING_TABLE,
-        Blocks.WHITE_SHULKER_BOX,
-        Blocks.ORANGE_SHULKER_BOX,
-        Blocks.MAGENTA_SHULKER_BOX,
-        Blocks.LIGHT_BLUE_SHULKER_BOX,
-        Blocks.YELLOW_SHULKER_BOX,
-        Blocks.LIME_SHULKER_BOX,
-        Blocks.PINK_SHULKER_BOX,
-        Blocks.GRAY_SHULKER_BOX,
-        Blocks.CYAN_SHULKER_BOX,
-        Blocks.PURPLE_SHULKER_BOX,
-        Blocks.BLUE_SHULKER_BOX,
-        Blocks.BROWN_SHULKER_BOX,
-        Blocks.GREEN_SHULKER_BOX,
-        Blocks.RED_SHULKER_BOX,
-        Blocks.BLACK_SHULKER_BOX,
         Blocks.SCAFFOLDING,
         Blocks.LECTERN,
         Blocks.NOTE_BLOCK,
@@ -124,7 +97,6 @@ public class BaritoneUtil {
         HangingSignBlock.class,
         ShulkerBoxBlock.class,
         WallSignBlock.class);
-
 
     /**
      * 检查指定位置是否可以放置方块
@@ -578,21 +550,57 @@ public class BaritoneUtil {
      * @return 如果能看到指定面则返回 true，否则返回 false
      */
     public static boolean canSeeBlockFace(BlockPos pos, Direction side) {
+        if (side == null) return false;
+        Vec3d eyes = getEyesPos();
+        Vec3d center = pos.toCenterPos();
+        Vec3i v = side.getVector();
+        double nx = v.getX(), ny = v.getY(), nz = v.getZ();
+
+        // 1) 头在方块内：可穿过所在方块点任意面（对齐 Grim PositionPlace 的 isIntersected 放行）
+        boolean inside = Math.abs(eyes.x - center.x) <= 0.5
+            && Math.abs(eyes.y - center.y) <= 0.5
+            && Math.abs(eyes.z - center.z) <= 0.5;
+        if (inside) return true;
+
+        // 2) 面朝向玩家：否则即 hidden face，会被 Grim PositionPlace 拦
+        double facing = (eyes.x - center.x) * nx
+            + (eyes.y - center.y) * ny
+            + (eyes.z - center.z) * nz;
+        return facing > 0.0;
+    }
+
+    public static boolean canSeeBlockFaceWall(BlockPos pos, Direction side) {
         if (side == null) {
             return false;
-        } else {
-            Vec3d testVec = pos.toCenterPos()
-                .add(
-                    side.getVector().getX() * 0.5,
-                    side.getVector().getY() * 0.5,
-                    side.getVector().getZ() * 0.5
-                );
-            HitResult result = mc
-                .world
-                .raycast(new RaycastContext(getEyesPos(), testVec,
-                    RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, mc.player));
-            return result == null || result.getType() == HitResult.Type.MISS;
         }
+        Vec3d eyes = getEyesPos();
+        Vec3d center = pos.toCenterPos();
+        double nx = side.getVector().getX();
+        double ny = side.getVector().getY();
+        double nz = side.getVector().getZ();
+
+        // 1) 面朝向校验：玩家必须位于该面法线指向的一侧，
+        //    否则即为 Grim PositionPlace 所说的 hidden face（点在方块背面），直接判不可见
+        double facing = (eyes.x - center.x) * nx
+            + (eyes.y - center.y) * ny
+            + (eyes.z - center.z) * nz;
+        if (facing <= 0.0) {
+            return false;
+        }
+
+        // 2) 视线遮挡校验：从眼部到面中心打射线
+        Vec3d testVec = center.add(nx * 0.5, ny * 0.5, nz * 0.5);
+        HitResult result = mc
+            .world
+            .raycast(new RaycastContext(eyes, testVec,
+                RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, mc.player));
+        if (result == null || result.getType() == HitResult.Type.MISS) {
+            return true;
+        }
+        // 修复假阴性：面中心正落在目标方块表面时被判定为命中目标自身，
+        // 这属于"看得见该面"，应返回 true；只有被别的方块挡住才算不可见
+        return result instanceof BlockHitResult blockHit
+            && blockHit.getBlockPos().equals(pos);
     }
 
     /**
@@ -702,7 +710,14 @@ public class BaritoneUtil {
     public static boolean placeUpBlockByFaceDirection(
         BlockPos initPos, BlockPos pos, Direction direction, boolean clientSwing, boolean rotate, Direction faceDirection
     ) {
-        Vec3d hitVec = pos.toCenterPos().add(new Vec3d(direction.getUnitVector()).multiply(0.5)).add(0.0, 0.3, 0.0);
+        // 命中点 = 面中心 + 上偏 0.3，再夹回方块 [pos, pos+1] 盒内，
+        // 保证 cursor(= hitVec - pos) 落在 [0,1]，否则 UP 面会算出 y=1.3 被 Grim FabricatedPlace 判伪造
+        Vec3d rawHit = pos.toCenterPos().add(new Vec3d(direction.getUnitVector()).multiply(0.5)).add(0.0, 0.3, 0.0);
+        Vec3d hitVec = new Vec3d(
+            MathHelper.clamp(rawHit.x, pos.getX(), pos.getX() + 1.0),
+            MathHelper.clamp(rawHit.y, pos.getY(), pos.getY() + 1.0),
+            MathHelper.clamp(rawHit.z, pos.getZ(), pos.getZ() + 1.0)
+        );
         if (rotate) {
             Rotation rotation = new Rotation(hitVec).setPriority(10);
             RotationManager.getInstance().register(rotation);
@@ -765,7 +780,7 @@ public class BaritoneUtil {
      */
     public static boolean placeBlock(BlockPos pos, Direction direction, boolean clientSwing, boolean rotate) {
 
-        Vec3d hitVec = pos.toCenterPos().add(new Vec3d(direction.getUnitVector()).multiply(MikuMagic2.hit));
+        Vec3d hitVec = pos.toCenterPos().add(new Vec3d(direction.getUnitVector()).multiply(0.5));
         if (rotate) {
             boolean rot = RotationManager.getInstance().register(new Rotation(hitVec).setPriority(10));
             if (!rot) {
@@ -824,6 +839,23 @@ public class BaritoneUtil {
         return placed;
     }
 
+    public static boolean needSneak(BlockPos pos) {
+
+        Direction direction = getInteractDirection(pos, true);
+        if (direction == null) {
+            return false;
+        } else {
+            BlockPos neighbor = pos.offset(direction.getOpposite());
+            Vec3d hitVec = pos.toCenterPos().add(new Vec3d(direction.getUnitVector()).multiply(0.5));
+            BlockHitResult result = new BlockHitResult(hitVec, direction, neighbor, false);
+            BlockState state = mc.world.getBlockState(result.getBlockPos());
+            boolean needSneak = SNEAK_BLOCKS.contains(state.getBlock())
+                || isSneakBlockClass(state.getBlock());
+
+            return needSneak;
+        }
+    }
+
     /**
      * 使用方块命中结果 立即放置方块，处理潜行和挥手逻辑
      *
@@ -836,26 +868,18 @@ public class BaritoneUtil {
             return true;
         }
         BlockState state = mc.world.getBlockState(result.getBlockPos());
-        boolean shouldSneak = (SNEAK_BLOCKS.contains(state.getBlock())
-            || isSneakBlockClass(mc.world.getBlockState(result.getBlockPos()).getBlock()))
-            && !mc.player.isSneaking();
-        if (shouldSneak) {
-            Via.sendPressShift();
+        boolean needSneak = SNEAK_BLOCKS.contains(state.getBlock())
+            || isSneakBlockClass(state.getBlock());
+
+        // 完全不控制潜行：需要潜行才能放置的方块，只有玩家当前正在手动潜行时才放；否则跳过，绝不代发潜行包
+        if (needSneak && !mc.player.isSneaking()) {
+            return false;
         }
 
         ActionResult actionResult = placeBlockInternally(result);
         if (actionResult.isAccepted()) {
-            if (clientSwing) {
-                mc.player.swingHand(Hand.MAIN_HAND);
-            } else {
-                mc.getNetworkHandler().sendPacket(new HandSwingC2SPacket(Hand.MAIN_HAND));
-            }
+            mc.player.swingHand(Hand.MAIN_HAND);
         }
-
-        if (shouldSneak) {
-            Via.sendReleaseShift();
-        }
-
         return actionResult.isAccepted();
     }
 
@@ -1126,9 +1150,8 @@ public class BaritoneUtil {
      * @param side
      * @param rotate
      * @param hand
-     * @param swingSide
      */
-    public static void clickBlock(BlockPos pos, Direction side, boolean rotate, Hand hand, SwingSide swingSide) {
+    public static void clickBlock(BlockPos pos, Direction side, boolean rotate, Hand hand) {
         Vec3d directionVec = new Vec3d(
             pos.getX()
                 + 0.5
@@ -1140,7 +1163,7 @@ public class BaritoneUtil {
                 + 0.5
                 + side.getVector().getZ() * 0.5
         );
-        swingHand(hand, swingSide);
+        swingHand(hand);
         BlockHitResult result = new BlockHitResult(directionVec, side, pos, false);
         if (rotate) {
             boolean rot = RotationManager.getInstance().register(new Rotation(directionVec).setPriority(10));
@@ -1157,19 +1180,9 @@ public class BaritoneUtil {
      * 挥手动作
      *
      * @param hand 使用的手（主手或副手）
-     * @param side 挥手方式（全部、仅客户端、仅服务器）
      */
-    public static void swingHand(Hand hand, SwingSide side) {
-        switch (side) {
-            case All:
-                mc.player.swingHand(hand);
-                break;
-            case Client:
-                mc.player.swingHand(hand, false);
-                break;
-            case Server:
-                mc.getNetworkHandler().sendPacket(new HandSwingC2SPacket(hand));
-        }
+    public static void swingHand(Hand hand) {
+        mc.player.swingHand(hand);
     }
 
     /**
@@ -1284,28 +1297,4 @@ public class BaritoneUtil {
         }
         return best;
     }
-
-
-    /**
-     * 挥手方式枚举
-     */
-    public enum SwingSide {
-        /**
-         * 全部（客户端和服务器）
-         */
-        All,
-        /**
-         * 仅客户端
-         */
-        Client,
-        /**
-         * 仅服务器
-         */
-        Server,
-        /**
-         * 无挥手
-         */
-        None
-    }
-
 }

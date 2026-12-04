@@ -53,11 +53,25 @@ public class RoadBuilder extends BaseModule {
 
     Setting<Integer> blocksPer = sgGeneral.add(new IntSetting.Builder()
         .name("每次放置数量")
-        .description("每个游戏刻放置的方块数量")
+        .description("每tick最多尝试放置的方块数量。单个发送窗口(默认300ms)内最多9个有效配额,设更高不会更快。")
         .defaultValue(2)
         .sliderRange(1, 6)
         .build()
     );
+
+    /**
+     * 发送窗口(ms) - 服务端 spam-limiter.incoming-packet-threshold
+     */
+    Setting<Integer> sendWindowMs = sgGeneral.add(new IntSetting.Builder()
+        .name("配额窗口时长")
+        .description("服务端的配额窗口(ms)。每个窗口内前9个放置包有效,之后会被服务端静默丢弃。\n"
+            + "300 = 默认服务端配置(Folia/Paper)。\n"
+            + "若服务端改过此值需同步调整;设为0则关闭节流,会大量丢包。")
+        .defaultValue(300)
+        .sliderRange(0, 500)
+        .build()
+    );
+
     Setting<Integer> delay = sgGeneral.add(new IntSetting.Builder()
         .name("放置延迟")
         .description("放置方块之间的延迟时间（单位：tick）")
@@ -94,10 +108,32 @@ public class RoadBuilder extends BaseModule {
     int tickCounter = 0;
     int tickBlockCount = 0;
 
+    // ==================== 发送配额调度器 ====================
+
+    /**
+     * 单个窗口内有效的放置包配额(镜像服务端 limitedPackets >= 8 的判定)
+     */
+    private static final int WINDOW_QUOTA = 9;
+
+    /**
+     * 窗口起点(客户端 System.currentTimeMillis 毫秒)
+     */
+    private long windowStartMs = -1;
+
+    /**
+     * 当前窗口内已发送的放置包数
+     */
+    private int windowUsed = 0;
+
+    /**
+     * 本 tick 允许的放置包数量(已综合每tick数量与窗口剩余配额)
+     */
+    private int tickQuotaLimit = 0;
+
     /**
      * 位置缓存管理器，防止短时间重复放置
      */
-    private final PositionCache positionCache = new PositionCache(1000L); // 1秒过期
+    private final PositionCache positionCache = new PositionCache(500L); // 1秒过期
 
     public RoadBuilder() {
         super(CATEGORY_MIKU_BUILD,
@@ -109,16 +145,71 @@ public class RoadBuilder extends BaseModule {
     @Override
     public void onActivate() {
         super.onActivate();
+        resetQuota();
         positionCache.startCleanupThread();
     }
 
     @Override
     public void onDeactivate() {
+        tickBlockCount = 0;
+        resetQuota();
         positionCache.shutdown(); // 关闭缓存管理器
+    }
+
+    /**
+     * 重置配额调度器状态
+     */
+    private void resetQuota() {
+        windowStartMs = -1;
+        windowUsed = 0;
+        tickQuotaLimit = 0;
+    }
+
+    /**
+     * 推进发送配额调度器,返回本 tick 可消耗的放置包数量
+     *
+     * <p>镜像服务端 checkLimit 的窗口语义:每 300ms 一个窗口,窗口内前 9 个
+     * 放置包有效,之后被静默丢弃。服务端窗口以「首个到达的包」为锚点并在
+     * 收到下一个包时才判断是否刷新,因此这里采用「突发 + 空闲补满」而非
+     * 均匀降速,使每个包都落在有效配额内。
+     *
+     * @return 本 tick 可用的配额数,0 表示需等待
+     */
+    private int tickQuota() {
+        int window = sendWindowMs.get();
+
+        // 关闭节流:完全按用户设置发送(会大量丢包,但保留兼容性)
+        if (window <= 0) {
+            return blocksPer.get();
+        }
+
+        long now = System.currentTimeMillis();
+
+        // 窗口未建立或已过期 -> 开新窗口,配额回满
+        if (windowStartMs == -1 || now - windowStartMs >= window) {
+            windowStartMs = now;
+            windowUsed = 0;
+        }
+
+        int remain = WINDOW_QUOTA - windowUsed;
+        if (remain <= 0) {
+            return 0; // 配额耗尽,等下一个窗口
+        }
+
+        return Math.min(remain, blocksPer.get());
+    }
+
+    /**
+     * 消耗一次配额
+     */
+    private void consumeQuota() {
+        windowUsed++;
     }
 
     @EventHandler
     public void onTick(TickEvent.Pre event) {
+        // 玩家正在使用物品（吃东西/使用弓等）时，完全跳过本刻，避免打断
+        if (mc.player.isUsingItem()) return;
 
         placeList.clear();
         tickBlockCount = 0;
@@ -129,6 +220,12 @@ public class RoadBuilder extends BaseModule {
             return;
         }
         tickCounter = 0;
+
+        // 推进配额调度器,得出本 tick 可用的放置包配额
+        tickQuotaLimit = tickQuota();
+        if (tickQuotaLimit <= 0) {
+            return; // 本窗口配额已耗尽,等待下一个窗口
+        }
 
         Vec3d eyePos = mc.player.getEyePos();
         BlockPos centerPos = new BlockPos((int) Math.round(eyePos.x), (int) Math.round(eyePos.y), (int) Math.round(eyePos.z));
@@ -178,7 +275,7 @@ public class RoadBuilder extends BaseModule {
         if (placeList.contains(pos)) {
             return;
         }
-        if (tickBlockCount >= blocksPer.get()) {
+        if (tickBlockCount >= tickQuotaLimit) {
             return;
         }
 
@@ -217,6 +314,7 @@ public class RoadBuilder extends BaseModule {
         BagUtil.doSwap(slotResult);
         BagUtil.sync();
         tickBlockCount++;
+        consumeQuota();
 
         // 将位置添加到缓存，记录放置尝试（无论成功或失败）
         positionCache.addToCache(pos);

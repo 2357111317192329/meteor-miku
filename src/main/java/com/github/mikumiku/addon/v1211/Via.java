@@ -158,14 +158,17 @@ public class Via {
         return data.getProfession() == VillagerProfession.NONE;
     }
     public static void sendPressShift() {
-
-        MeteorClient.mc.getNetworkHandler()
-            .sendPacket(new ClientCommandC2SPacket(MeteorClient.mc.player, ClientCommandC2SPacket.Mode.PRESS_SHIFT_KEY));
+        MinecraftClient mc = MinecraftClient.getInstance();
+        mc.player.input.sneaking = true;
+//        MeteorClient.mc.getNetworkHandler()
+//            .sendPacket(new ClientCommandC2SPacket(MeteorClient.mc.player, ClientCommandC2SPacket.Mode.PRESS_SHIFT_KEY));
     }
 
     public static void sendReleaseShift() {
-        MeteorClient.mc.getNetworkHandler()
-            .sendPacket(new ClientCommandC2SPacket(MeteorClient.mc.player, ClientCommandC2SPacket.Mode.RELEASE_SHIFT_KEY));
+        MinecraftClient mc = MinecraftClient.getInstance();
+        mc.player.input.sneaking = false;
+//        MeteorClient.mc.getNetworkHandler()
+//            .sendPacket(new ClientCommandC2SPacket(MeteorClient.mc.player, ClientCommandC2SPacket.Mode.RELEASE_SHIFT_KEY));
     }
 
     public static int getSyncId(InventoryS2CPacket inventoryS2CPacket) {
