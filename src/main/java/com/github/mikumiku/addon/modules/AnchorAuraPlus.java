@@ -396,7 +396,7 @@ public class AnchorAuraPlus extends BaseModule {
         BaritoneUtil.placeBlock(posPlace);
 
         if (placeSwing.get()) {
-            BaritoneUtil.swingHand(hand, BaritoneUtil.SwingSide.Client);
+            BaritoneUtil.swingHand(hand );
         }
     }
 
@@ -497,7 +497,7 @@ public class AnchorAuraPlus extends BaseModule {
             return false;
         }
 
-        BaritoneUtil.clickBlock(pos, Direction.UP, true, Hand.MAIN_HAND, BaritoneUtil.SwingSide.Client);
+        BaritoneUtil.clickBlock(pos, Direction.UP, true, Hand.MAIN_HAND );
 
 
         BagUtil.swapBack();
@@ -548,7 +548,7 @@ public class AnchorAuraPlus extends BaseModule {
 
     private void interact(BlockPos pos, Direction dir, Hand hand) {
 //        interactBlock(hand, pos.toCenterPos(), dir, pos);
-        BaritoneUtil.clickBlock(pos, dir, true, hand, BaritoneUtil.SwingSide.All);
+        BaritoneUtil.clickBlock(pos, dir, true, hand );
 
     }
 

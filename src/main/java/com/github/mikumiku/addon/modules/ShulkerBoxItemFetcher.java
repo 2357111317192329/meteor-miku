@@ -65,13 +65,6 @@ public class ShulkerBoxItemFetcher extends BaseModule {
         .build()
     );
 
-    public final Setting<Boolean> autoRotate = sgSettings.add(new BoolSetting.Builder()
-        .name("自动转头")
-        .description("交互时自动转头看向方块。")
-        .defaultValue(true)
-        .build()
-    );
-
     public final Setting<Boolean> debugMode = sgSettings.add(new BoolSetting.Builder()
         .name("调试模式")
         .description("启用详细的调试日志。")
@@ -174,7 +167,7 @@ public class ShulkerBoxItemFetcher extends BaseModule {
     @Override
     public void onDeactivate() {
         if (logActions.get()) {
-            info("潜影盒物品获取器已关闭");
+            info("一键补给已关闭");
         }
         resetState();
     }
@@ -907,7 +900,7 @@ public class ShulkerBoxItemFetcher extends BaseModule {
     }
 
     private void lookAtBlock(BlockPos pos) {
-        if (mc.player == null || !autoRotate.get()) return;
+        if (mc.player == null) return;
 
         Vec3d playerPos = mc.player.getEyePos();
         Vec3d blockCenter = Vec3d.ofCenter(pos);

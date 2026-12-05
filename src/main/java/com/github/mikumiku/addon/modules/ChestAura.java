@@ -120,7 +120,7 @@ public class ChestAura extends BaseModule {
                 side = Direction.UP;
             }
 
-            BaritoneUtil.clickBlock(pos, side, true, Hand.MAIN_HAND, BaritoneUtil.SwingSide.All);
+            BaritoneUtil.clickBlock(pos, side, true, Hand.MAIN_HAND );
 
             // Double chest compatibility
             BlockState state = block.getCachedState();

@@ -147,13 +147,16 @@ public class Via {
         return data.profession() == VillagerProfession.NONE;
     }
     public static void sendPressShift() {
-        PlayerInput playerInput = new PlayerInput(false, false, false, false, false, true, false);
-        MeteorClient.mc.player.networkHandler.sendPacket(new PlayerInputC2SPacket(playerInput));
+//        PlayerInput playerInput = new PlayerInput(false, false, false, false, false, true, false);
+//        MeteorClient.mc.player.networkHandler.sendPacket(new PlayerInputC2SPacket(playerInput));
+        MinecraftClient mc = MinecraftClient.getInstance();
+        mc.player.input.playerInput = new PlayerInput(mc.player.input.playerInput.forward(), mc.player.input.playerInput.backward(), mc.player.input.playerInput.left(), mc.player.input.playerInput.right(), mc.player.input.playerInput.jump(), true, mc.player.input.playerInput.sprint());
     }
 
     public static void sendReleaseShift() {
-        PlayerInput playerInput = new PlayerInput(false, false, false, false, false, false, false);
-        MeteorClient.mc.player.networkHandler.sendPacket(new PlayerInputC2SPacket(playerInput));
+        MinecraftClient mc = MinecraftClient.getInstance();
+        mc.player.input.playerInput = new PlayerInput(mc.player.input.playerInput.forward(), mc.player.input.playerInput.backward(), mc.player.input.playerInput.left(), mc.player.input.playerInput.right(), mc.player.input.playerInput.jump(), false, mc.player.input.playerInput.sprint());
+
     }
 
 

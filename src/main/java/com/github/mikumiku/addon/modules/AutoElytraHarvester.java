@@ -887,7 +887,7 @@ public class AutoElytraHarvester extends BaseModule {
     }
 
     private void interactBlock(BlockPos pos) {
-        BaritoneUtil.clickBlock(pos, Direction.UP, true, Hand.MAIN_HAND, BaritoneUtil.SwingSide.All);
+        BaritoneUtil.clickBlock(pos, Direction.UP, true, Hand.MAIN_HAND);
     }
 
     private void disconnect(String reason) {

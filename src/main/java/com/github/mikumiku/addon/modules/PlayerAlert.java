@@ -17,7 +17,10 @@ import net.minecraft.registry.Registries;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 
-import java.util.*;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 
 /**
@@ -382,9 +385,7 @@ public class PlayerAlert extends BaseModule {
         message.append("§c[看门狗] §f").append(alertType).append(": §e").append(playerName);
 
         // 添加套装信息
-        if (!armorSet.equals("裸吊")) {
-            message.append(" §7[").append(armorSet).append("]");
-        }
+        message.append(" ").append(getArmorColor(armorSet)).append("[").append(armorSet).append("]");
 
         if (showDistance.get()) {
             message.append(" §7(距离: §a").append(String.format("%.1f", distance)).append("§7)");
@@ -410,8 +411,8 @@ public class PlayerAlert extends BaseModule {
         message.append("§c[看门狗] §f").append(alertType).append(": §e").append(playerName);
 
         // 添加套装信息
-        if (!armorSet.isEmpty() && !armorSet.equals("裸吊")) {
-            message.append(" §7[").append(armorSet).append("]");
+        if (!armorSet.isEmpty()) {
+            message.append(" ").append(getArmorColor(armorSet)).append("[").append(armorSet).append("]");
         }
 
         // 发送本地聊天消息
@@ -448,6 +449,15 @@ public class PlayerAlert extends BaseModule {
         playersInCloseRange.clear();
         playerArmorCache.clear();
         ChatUtils.sendMsg("已刷新玩家列表");
+    }
+
+    /**
+     * 按套装材质返回聊天颜色码：合金紫、钻石蓝，其余灰
+     */
+    private String getArmorColor(String armorSet) {
+        if (armorSet.startsWith("合金")) return "§d";
+        if (armorSet.startsWith("钻石")) return "§b";
+        return "§7";
     }
 
     /**

@@ -188,7 +188,7 @@ public class KillAuraMiku extends BaseModule {
     private final Setting<Double> range = sgTargeting.add(new DoubleSetting.Builder()
         .name("攻击范围")
         .description("可攻击实体的最大距离")
-        .defaultValue(3.1)
+        .defaultValue(3)
         .min(3)
         .sliderMax(7)
         .build()
@@ -197,7 +197,7 @@ public class KillAuraMiku extends BaseModule {
     private final Setting<Double> wallsRange = sgTargeting.add(new DoubleSetting.Builder()
         .name("穿墙范围")
         .description("可穿墙攻击实体的最大距离")
-        .defaultValue(4.5)
+        .defaultValue(3)
         .min(2)
         .sliderMax(7)
         .build()
@@ -270,7 +270,7 @@ public class KillAuraMiku extends BaseModule {
     private final Setting<Integer> hitDelay = sgTiming.add(new IntSetting.Builder()
         .name("攻击延迟")
         .description("攻击实体的速度（以刻为单位）")
-        .defaultValue(13)
+        .defaultValue(12)
         .min(0)
         .sliderMax(60)
         .visible(customDelay::get)
@@ -380,12 +380,11 @@ public class KillAuraMiku extends BaseModule {
         if ((entity instanceof LivingEntity livingEntity && livingEntity.isDead()) || !entity.isAlive()) return false;
 
         Box hitbox = entity.getBoundingBox();
-        if (!PlayerUtils.isWithin(
-            MathHelper.clamp(mc.player.getX(), hitbox.minX, hitbox.maxX),
-            MathHelper.clamp(mc.player.getY(), hitbox.minY, hitbox.maxY),
-            MathHelper.clamp(mc.player.getZ(), hitbox.minZ, hitbox.maxZ),
-            range.get()
-        )) return false;
+        Vec3d eye = mc.player.getEyePos();
+        double nearestX = MathHelper.clamp(eye.x, hitbox.minX, hitbox.maxX);
+        double nearestY = MathHelper.clamp(eye.y, hitbox.minY, hitbox.maxY);
+        double nearestZ = MathHelper.clamp(eye.z, hitbox.minZ, hitbox.maxZ);
+        if (eye.squaredDistanceTo(nearestX, nearestY, nearestZ) > range.get() * range.get()) return false;
 
         if (!entities.get().contains(entity.getType())) return false;
         if (ignoreNamed.get() && entity.hasCustomName()) return false;
@@ -436,7 +435,7 @@ public class KillAuraMiku extends BaseModule {
                 return true;
             }
         } else {
-            return mc.player.getAttackCooldownProgress(delay) >= 1;
+            return mc.player.getAttackCooldownProgress(delay) >= 0.95;
         }
     }
 
@@ -466,20 +465,16 @@ public class KillAuraMiku extends BaseModule {
         Rotation rotation1 = new Rotation((float) Rotations.getYaw(target), (float) Rotations.getPitch(target, Target.Body));
         RotationManager.getInstance().register(rotation);
 
-        mc.interactionManager.attackEntity(mc.player, target);
-        mc.player.swingHand(Hand.MAIN_HAND);
+//        mc.interactionManager.attackEntity(mc.player, target);
+//        mc.player.swingHand(Hand.MAIN_HAND);
 
         if (packetAttack.get()) {
-
             mc.getNetworkHandler().sendPacket(PlayerInteractEntityC2SPacket.attack(target, mc.player.isSneaking()));
 //            mc.getNetworkHandler().sendPacket(new HandSwingC2SPacket(Hand.MAIN_HAND));
             mc.player.swingHand(Hand.MAIN_HAND);
-
         } else {
-
             mc.interactionManager.attackEntity(mc.player, target);
             mc.player.swingHand(Hand.MAIN_HAND);
-
         }
 
         hitTimer = 0;

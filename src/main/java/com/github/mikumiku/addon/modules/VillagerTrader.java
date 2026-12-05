@@ -728,7 +728,7 @@ public class VillagerTrader extends BaseModule {
     }
 
     private void interactWithBlock(BlockPos pos) {
-        BaritoneUtil.clickBlock(pos, Direction.UP, true, Hand.MAIN_HAND, BaritoneUtil.SwingSide.All);
+        BaritoneUtil.clickBlock(pos, Direction.UP, true, Hand.MAIN_HAND);
     }
 
     private void interactWithEntity(Entity entity) {

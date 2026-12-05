@@ -325,7 +325,7 @@ public class TreeAura extends BaseModule {
 
         BagUtil.doSwap(itemSlot);
         // 使用 BaritoneUtil.clickBlock 方法，会自动处理角度
-        BaritoneUtil.clickBlock(plantPos, Direction.UP, true, Hand.MAIN_HAND, BaritoneUtil.SwingSide.All);
+        BaritoneUtil.clickBlock(plantPos, Direction.UP, true, Hand.MAIN_HAND);
         BagUtil.doSwap(itemSlot);
     }
 
@@ -378,7 +378,7 @@ public class TreeAura extends BaseModule {
 
         BagUtil.doSwap(bonemeal);
         // 使用 BaritoneUtil.clickBlock 方法，会自动处理角度
-        BaritoneUtil.clickBlock(sapling, Direction.UP, true, Hand.MAIN_HAND, BaritoneUtil.SwingSide.All);
+        BaritoneUtil.clickBlock(sapling, Direction.UP, true, Hand.MAIN_HAND);
         BagUtil.doSwap(bonemeal);
     }
 

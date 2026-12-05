@@ -338,7 +338,7 @@ public class PearlBot extends BaseModule {
     private void pull(BlockPos pos, String id) {
         double distance = mc.player.squaredDistanceTo(pos.getX(), pos.getY(), pos.getZ());
         if (distance < 25) {
-            BaritoneUtil.clickBlock(pos, Direction.UP, true, Hand.MAIN_HAND, BaritoneUtil.SwingSide.All);
+            BaritoneUtil.clickBlock(pos, Direction.UP, true, Hand.MAIN_HAND);
             info("§a珍珠已成功拉！ID: §b" + id);
             loading = false;
             taskPos = null;

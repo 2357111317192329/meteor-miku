@@ -618,7 +618,7 @@ public class FarmHelper extends BaseModule {
         }
 
         // 使用锄头
-        BaritoneUtil.clickBlock(pos, Direction.UP, true, Hand.MAIN_HAND, BaritoneUtil.SwingSide.All);
+        BaritoneUtil.clickBlock(pos, Direction.UP, true, Hand.MAIN_HAND );
 
         // 切换回原来的物品
         if (autoSwitchHoe.get()) {
@@ -677,7 +677,7 @@ public class FarmHelper extends BaseModule {
 
         // 种植种子（在耕地上方）
         BlockPos plantPos = pos;
-        BaritoneUtil.clickBlock(plantPos, Direction.UP, true, Hand.MAIN_HAND, BaritoneUtil.SwingSide.All);
+        BaritoneUtil.clickBlock(plantPos, Direction.UP, true, Hand.MAIN_HAND);
 
         // 切换回原来的物品
         if (autoSwitchSeeds.get()) {
@@ -777,7 +777,7 @@ public class FarmHelper extends BaseModule {
         }
 
         // 使用骨粉
-        BaritoneUtil.clickBlock(pos, Direction.UP, true, Hand.MAIN_HAND, BaritoneUtil.SwingSide.All);
+        BaritoneUtil.clickBlock(pos, Direction.UP, true, Hand.MAIN_HAND);
 
         // 更新使用次数
         int currentCount = bonemealCount.getOrDefault(pos, 0);

@@ -20,10 +20,15 @@ import net.minecraft.item.Item;
 import net.minecraft.item.Items;
 import net.minecraft.state.property.Properties;
 import net.minecraft.state.property.Property;
+import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.RaycastContext;
 
 import java.util.*;
 
@@ -54,9 +59,23 @@ public class BestPrinter extends BaseModule {
     private final Setting<Integer> blocksPerTick = generalSettings.add(
         new IntSetting.Builder()
             .name("每次放置数量")
-            .description("每tick最多放置的方块数量。")
+            .description("每tick最多尝试放置的方块数量。单个发送窗口(默认300ms)内最多9个有效配额,设更高不会更快。")
             .defaultValue(2)
-            .sliderRange(1, 6)
+            .sliderRange(1, 9)
+            .build()
+    );
+
+    /**
+     * 发送窗口(ms) - 服务端 spam-limiter.incoming-packet-threshold
+     */
+    private final Setting<Integer> sendWindowMs = generalSettings.add(
+        new IntSetting.Builder()
+            .name("配额窗口时长")
+            .description("服务端的配额窗口(ms)。每个窗口内前9个放置包有效,之后会被服务端静默丢弃。\n"
+                + "300 = 默认服务端配置(Folia/Paper)。\n"
+                + "若服务端改过此值需同步调整;设为0则关闭节流,会大量丢包。")
+            .defaultValue(300)
+            .sliderRange(0, 500)
             .build()
     );
 
@@ -392,6 +411,23 @@ public class BestPrinter extends BaseModule {
      */
     private int currentDelay = 0;
 
+    // ==================== 发送配额调度器 ====================
+
+    /**
+     * 单个窗口内有效的放置包配额(镜像服务端 limitedPackets >= 8 的判定)
+     */
+    private static final int WINDOW_QUOTA = 9;
+
+    /**
+     * 窗口起点(客户端 System.currentTimeMillis 毫秒)
+     */
+    private long windowStartMs = -1;
+
+    /**
+     * 当前窗口内已发送的放置包数
+     */
+    private int windowUsed = 0;
+
     /**
      * 不需要反向放置的方块列表（观察者等特殊方块）
      */
@@ -400,7 +436,7 @@ public class BestPrinter extends BaseModule {
     /**
      * 位置缓存管理器，支持自动过期清理
      */
-    private final PositionCache positionCache = new PositionCache(1000L);
+    private final PositionCache positionCache = new PositionCache(500L);
 
     // ==================== 构造函数 ====================
 
@@ -417,6 +453,7 @@ public class BestPrinter extends BaseModule {
     public void onActivate() {
         super.onActivate();
         currentDelay = 0;
+        resetQuota();
         positionCache.startCleanupThread();
 
         ChatUtils.sendMsg("投影打印建议 Via 调整到1.20.6或以下版本");
@@ -427,7 +464,16 @@ public class BestPrinter extends BaseModule {
         currentDelay = 0;
         pendingBlocks.clear();
         blockStateMap.clear();
+        resetQuota();
         positionCache.shutdown(); // 关闭缓存管理器
+    }
+
+    /**
+     * 重置配额调度器状态
+     */
+    private void resetQuota() {
+        windowStartMs = -1;
+        windowUsed = 0;
     }
 
     // ==================== 核心逻辑 ====================
@@ -462,27 +508,81 @@ public class BestPrinter extends BaseModule {
             return;
         }
 
-        // 计算本次实际要放置的方块数量
-        int blocksToPlace = Math.min(blocksPerTick.get(), pendingBlocks.size());
+        // 推进配额调度器,得出本 tick 可用的放置包配额
+        int quota = tickQuota();
 
-        for (int i = 0; i < blocksToPlace; i++) {
-            placeBlockAtIndex(i);
+        if (quota <= 0) {
+            return; // 本窗口配额已耗尽,等待下一个窗口
         }
+
+        // 逐个尝试放置;失败不消耗配额(下一 tick 会重试同一位置)
+        int placed = 0;
+        for (int i = 0; i < pendingBlocks.size() && placed < quota; i++) {
+            if (placeBlockAtIndex(i)) {
+                placed++;
+            }
+        }
+    }
+
+    /**
+     * 推进发送配额调度器,返回本 tick 可消耗的放置包数量
+     *
+     * <p>镜像服务端 checkLimit 的窗口语义:每 300ms 一个窗口,窗口内前 9 个
+     * 放置包有效,之后被静默丢弃。服务端窗口以「首个到达的包」为锚点并在
+     * 收到下一个包时才判断是否刷新,因此这里采用「突发 + 空闲补满」而非
+     * 均匀降速,使每个包都落在有效配额内。
+     *
+     * @return 本 tick 可用的配额数,0 表示需等待
+     */
+    private int tickQuota() {
+        int window = sendWindowMs.get();
+
+        // 关闭节流:完全按用户设置发送(会大量丢包,但保留兼容性)
+        if (window <= 0) {
+            return blocksPerTick.get();
+        }
+
+        long now = System.currentTimeMillis();
+
+        // 窗口未建立或已过期 -> 开新窗口,配额回满
+        if (windowStartMs == -1 || now - windowStartMs >= window) {
+            windowStartMs = now;
+            windowUsed = 0;
+        }
+
+        int remain = WINDOW_QUOTA - windowUsed;
+        if (remain <= 0) {
+            return 0; // 配额耗尽,等下一个窗口
+        }
+
+        return Math.min(Math.min(remain, blocksPerTick.get()), pendingBlocks.size());
+    }
+
+    /**
+     * 消耗一次配额
+     *
+     * @return true 表示配额已消耗(实际发出了放置包)
+     */
+    private boolean consumeQuota() {
+        windowUsed++;
+        return true;
     }
 
     /**
      * 放置指定索引位置的方块
      *
      * @param index 待放置方块列表的索引
+     * @return true 表示确实发出了放置包(消耗配额);false 表示背包缺货或该位置
+     * 不可放置,下一 tick 会重试
      */
-    private void placeBlockAtIndex(int index) {
+    private boolean placeBlockAtIndex(int index) {
         BlockPos targetPos = pendingBlocks.get(index);
         BlockState targetState = blockStateMap.get(targetPos);
 
         // 查找背包中对应的方块，支持草方块替代逻辑
         int inventorySlot = findBlockInInventory(targetState);
         if (inventorySlot == -1) {
-            return; // 背包中没有该方块或替代方块
+            return false; // 背包中没有该方块或替代方块
         }
 
         BagUtil.doSwap(inventorySlot);
@@ -523,13 +623,14 @@ public class BestPrinter extends BaseModule {
             // 没有朝向属性的方块，直接放置
             placeSimpleBlock(targetPos, inventorySlot);
         }
-
         // 将该位置加入缓存，记录放置尝试时间
         positionCache.addToCache(targetPos);
 
         // 同步背包状态
         BagUtil.doSwap(inventorySlot);
         BagUtil.sync();
+
+        return consumeQuota();
     }
 
     /**
@@ -607,25 +708,58 @@ public class BestPrinter extends BaseModule {
         }
     }
 
+    private boolean placeLiquidByBucket(BlockPos pos) {
+        Vec3d eye = mc.player.getEyePos();
+        double reach = Math.min(mc.player.getBlockInteractionRange(), searchRadius.get() + 0.5);
+
+        float[] rot = findLiquidRotation(eye, pos, reach);
+        if (rot == null) {
+            return false;
+        }
+
+        float oldYaw = mc.player.getYaw();
+        float oldPitch = mc.player.getPitch();
+        ActionResult result;
+        try {
+            mc.player.setYaw(rot[0]);
+            mc.player.setPitch(rot[1]);
+            // 本地 raycast 与 UseItem 包里的角度都会用这两个值
+            result = mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+        } finally {
+            mc.player.setYaw(oldYaw);
+            mc.player.setPitch(oldPitch);
+        }
+
+        if (result.isAccepted()) {
+            mc.player.swingHand(Hand.MAIN_HAND);
+            return true;
+        }
+        return false;
+    }
+
     /**
      * 放置岩浆方块（流体）
      * 岩浆是流体，需要使用岩浆桶放置
      * 放置后会消耗桶，玩家获得空桶
      */
     private void placeLavaBlock(BlockPos pos, boolean isFlowing) {
-
+        // 流动岩浆不要用桶去追：桶只能放源，流动交给游戏扩散
+        if (isFlowing) {
+            return;
+        }
         // 岩浆桶需要使用 interactItem 而不是 interactBlock
         // 因为岩浆是通过使用物品来放置流体，而不是点击相邻方块
 
-        // 使用 interactItem 直接使用岩浆桶
-        Vec3d hitPos = pos.toCenterPos();
-        boolean rot = RotationManager.getInstance().register(new Rotation(hitPos).setPriority(10));
-        if (!rot) {
-            return;
-        }
-        mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
-        mc.player.swingHand(Hand.MAIN_HAND);
+//        // 使用 interactItem 直接使用岩浆桶
+//        Vec3d hitPos = pos.toCenterPos();
+//        boolean rot = RotationManager.getInstance().register(new Rotation(hitPos).setPriority(10));
+//        if (!rot) {
+//            return;
+//        }
+//        mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+//        mc.player.swingHand(Hand.MAIN_HAND);
 
+        placeLiquidByBucket(pos);
     }
 
     /**
@@ -638,13 +772,15 @@ public class BestPrinter extends BaseModule {
         // 因为岩浆是通过使用物品来放置流体，而不是点击相邻方块
 
         // 使用 interactItem 直接使用岩浆桶
-        Vec3d hitPos = pos.toCenterPos();
-        boolean rot = RotationManager.getInstance().register(new Rotation(hitPos).setPriority(10));
-        if (!rot) {
-            return;
-        }
-        mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
-        mc.player.swingHand(Hand.MAIN_HAND);
+//        Vec3d hitPos = pos.toCenterPos();
+//        boolean rot = RotationManager.getInstance().register(new Rotation(hitPos).setPriority(10));
+//        if (!rot) {
+//            return;
+//        }
+//        mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+//        mc.player.swingHand(Hand.MAIN_HAND);
+
+        placeLiquidByBucket(pos);
     }
 
     /**
@@ -1174,7 +1310,121 @@ public class BestPrinter extends BaseModule {
             0
         );
     }
+    /**
+     * 找一个能让桶正好倒进 pos 的 (yaw, pitch)，找不到返回 null
+     */
+    private float[] findLiquidRotation(Vec3d eye, BlockPos pos, double reach) {
+        List<Direction> order = new ArrayList<>();
+        Direction preferred = mc.player.getFacing().getOpposite();
+        order.add(preferred);
+        for (Direction d : Direction.values()) {
+            if (d != preferred) {
+                order.add(d);
+            }
+        }
 
+        for (Direction hitSide : order) {
+            BlockPos interactPos = pos.offset(hitSide.getOpposite());
+            BlockState hitState = mc.world.getBlockState(interactPos);
+
+            // 贴面方块必须实心可点
+            if (hitState.isAir() || hitState.getBlock() instanceof FluidBlock) {
+                continue;
+            }
+            // 背面打不到
+            if (new Vec3d(hitSide.getUnitVector()).dotProduct(interactPos.toCenterPos().subtract(eye)) > 0.0) {
+                continue;
+            }
+
+            for (Vec3d point : getFacePoints(interactPos, hitState, hitSide)) {
+                Vec3d look = point.subtract(eye);
+                if (look.lengthSquared() < 1.0E-12 || look.lengthSquared() > reach * reach) {
+                    continue;
+                }
+
+                Rotation rotation = new Rotation(point);
+                Vec3d dir = Vec3d.fromPolar(rotation.getPitch(), rotation.getYaw());
+
+                // 完全复刻 BucketItem 的射线：OUTLINE + NONE
+                BlockHitResult hit = mc.world.raycast(new RaycastContext(
+                    eye,
+                    eye.add(dir.multiply(reach)),
+                    RaycastContext.ShapeType.OUTLINE,
+                    RaycastContext.FluidHandling.NONE,
+                    mc.player
+                ));
+
+                if (hit.getType() != HitResult.Type.BLOCK) {
+                    continue;
+                }
+                if (!hit.getBlockPos().equals(interactPos) || hit.getSide() != hitSide) {
+                    continue;
+                }
+                return new float[]{rotation.getYaw(), rotation.getPitch()};
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 某个面的 9 个候选命中点（中心 / 四边中点 / 四角），盒子内缩 1e-7 防止打到邻格
+     */
+    private List<Vec3d> getFacePoints(BlockPos pos, BlockState state, Direction side) {
+        List<Vec3d> points = new ArrayList<>();
+        for (Box localBox : state.getOutlineShape(mc.world, pos).getBoundingBoxes()) {
+            Box box = localBox.offset(pos).expand(-1.0E-7, -1.0E-7, -1.0E-7);
+            double minX = box.minX, midX = (box.minX + box.maxX) * 0.5, maxX = box.maxX;
+            double minY = box.minY, midY = (box.minY + box.maxY) * 0.5, maxY = box.maxY;
+            double minZ = box.minZ, midZ = (box.minZ + box.maxZ) * 0.5, maxZ = box.maxZ;
+
+            switch (side) {
+                case DOWN -> addGrid(points, minY, minX, midX, maxX, minZ, midZ, maxZ, Direction.Axis.Y, true);
+                case UP -> addGrid(points, maxY, minX, midX, maxX, minZ, midZ, maxZ, Direction.Axis.Y, true);
+                case NORTH -> addGrid(points, minZ, minX, midX, maxX, minY, midY, maxY, Direction.Axis.Z, false);
+                case SOUTH -> addGrid(points, maxZ, minX, midX, maxX, minY, midY, maxY, Direction.Axis.Z, false);
+                case WEST -> addGrid(points, minX, minY, midY, maxY, minZ, midZ, maxZ, Direction.Axis.X, false);
+                case EAST -> addGrid(points, maxX, minY, midY, maxY, minZ, midZ, maxZ, Direction.Axis.X, false);
+            }
+        }
+        return points;
+    }
+
+    private void addGrid(List<Vec3d> points, double fixed, double minA, double midA, double maxA,
+                         double minB, double midB, double maxB, Direction.Axis axis, boolean horizontal) {
+        if (horizontal) {
+            points.add(new Vec3d(midA, fixed, midB));
+            points.add(new Vec3d(minA, fixed, midB));
+            points.add(new Vec3d(maxA, fixed, midB));
+            points.add(new Vec3d(midA, fixed, minB));
+            points.add(new Vec3d(midA, fixed, maxB));
+            points.add(new Vec3d(minA, fixed, minB));
+            points.add(new Vec3d(minA, fixed, maxB));
+            points.add(new Vec3d(maxA, fixed, minB));
+            points.add(new Vec3d(maxA, fixed, maxB));
+            return;
+        }
+        if (axis == Direction.Axis.X) {
+            points.add(new Vec3d(fixed, midA, midB));
+            points.add(new Vec3d(fixed, minA, midB));
+            points.add(new Vec3d(fixed, maxA, midB));
+            points.add(new Vec3d(fixed, midA, minB));
+            points.add(new Vec3d(fixed, midA, maxB));
+            points.add(new Vec3d(fixed, minA, minB));
+            points.add(new Vec3d(fixed, minA, maxB));
+            points.add(new Vec3d(fixed, maxA, minB));
+            points.add(new Vec3d(fixed, maxA, maxB));
+        } else if (axis == Direction.Axis.Z) {
+            points.add(new Vec3d(midA, midB, fixed));
+            points.add(new Vec3d(minA, midB, fixed));
+            points.add(new Vec3d(maxA, midB, fixed));
+            points.add(new Vec3d(midA, minB, fixed));
+            points.add(new Vec3d(midA, maxB, fixed));
+            points.add(new Vec3d(minA, minB, fixed));
+            points.add(new Vec3d(minA, maxB, fixed));
+            points.add(new Vec3d(maxA, minB, fixed));
+            points.add(new Vec3d(maxA, maxB, fixed));
+        }
+    }
     // ==================== 枚举类型 ====================
 
     /**

@@ -25,9 +25,9 @@ public class AutoTrashModule extends BaseModule {
         .name("丢弃延迟")
         .description("每次丢弃物品之间的延迟（游戏刻）")
         .defaultValue(5)
-        .min(1)
+        .min(0)
         .max(60)
-        .sliderMin(1)
+        .sliderMin(0)
         .sliderMax(20)
         .build()
     );
@@ -176,13 +176,8 @@ public class AutoTrashModule extends BaseModule {
             if (allTrashItems.contains(item)) {
                 dropItem(i);
                 itemDropped = true;
-
-                // 记录丢弃信息
-                String itemName = item.getName().toString();
-                String groupName = getGroupNameForItem(item);
-//                info("丢弃垃圾物品: %s (来自: %s)", itemName, groupName);
-
-                break; // 一次只丢一种物品
+                // 延迟为 0 时在同一 tick 内丢弃所有垃圾，否则每次只丢一组
+                if (delay.get() > 0) break;
             }
         }
 
@@ -235,69 +230,4 @@ public class AutoTrashModule extends BaseModule {
         }
     }
 
-    private String getGroupNameForItem(Item item) {
-        if (group1Enabled.get() && group1Items.get().contains(item)) {
-            return group1Name.get();
-        }
-        if (group2Enabled.get() && group2Items.get().contains(item)) {
-            return group2Name.get();
-        }
-        if (group3Enabled.get() && group3Items.get().contains(item)) {
-            return group3Name.get();
-        }
-        return "未知组";
-    }
-
-    // 获取当前垃圾物品统计信息
-    public String getTrashStats() {
-        if (mc.player == null) return "无数据";
-
-        Map<String, Integer> groupCounts = new HashMap<>();
-
-        // 统计各组垃圾物品数量
-        for (int i = 0; i < mc.player.getInventory().size(); i++) {
-            if (mc.player.getInventory().getStack(i).isEmpty()) continue;
-
-            Item item = mc.player.getInventory().getStack(i).getItem();
-            if (allTrashItems.contains(item)) {
-                String groupName = getGroupNameForItem(item);
-                int count = mc.player.getInventory().getStack(i).getCount();
-                groupCounts.put(groupName, groupCounts.getOrDefault(groupName, 0) + count);
-            }
-        }
-
-        if (groupCounts.isEmpty()) return "库存中无垃圾物品";
-
-        StringBuilder stats = new StringBuilder("垃圾统计: ");
-        for (Map.Entry<String, Integer> entry : groupCounts.entrySet()) {
-            stats.append(entry.getKey()).append("(").append(entry.getValue()).append(") ");
-        }
-
-        return stats.toString().trim();
-    }
-
-    // 手动清理所有垃圾的方法
-    public void clearAllTrash() {
-        if (mc.player == null) return;
-
-        updateTrashItems();
-        int totalDropped = 0;
-
-        for (int i = (excludeHotbar.get() ? 9 : 0); i < mc.player.getInventory().size(); i++) {
-            if (mc.player.getInventory().getStack(i).isEmpty()) continue;
-
-            Item item = mc.player.getInventory().getStack(i).getItem();
-            if (allTrashItems.contains(item)) {
-                int count = mc.player.getInventory().getStack(i).getCount();
-                dropItem(i);
-                totalDropped += count;
-            }
-        }
-
-        if (totalDropped > 0) {
-            info("手动清理完成，共丢弃 %d 个垃圾物品", totalDropped);
-        } else {
-            info("库存中没有需要清理的垃圾物品");
-        }
-    }
 }
