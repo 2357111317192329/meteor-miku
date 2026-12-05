@@ -46,11 +46,11 @@ public class AutoSM extends BaseModule {
         .build()
     );
 
-    // 延迟：两次呻吟的间隔（tick）
+    // 延迟：两次呻吟的间隔（秒）
     private final Setting<Double> delay = sgGeneral.add(new DoubleSetting.Builder()
         .name("延迟")
-        .description("两次呻吟的间隔 tick。")
-        .defaultValue(100)
+        .description("两次呻吟间隔的秒數。")
+        .defaultValue(300)
         .min(1)
         .sliderRange(1, 1000)
         .build()
@@ -63,7 +63,7 @@ public class AutoSM extends BaseModule {
     }
 
     private int lastNum;
-    private double timer = 0;
+    private double timer = 20*delay.get();
     private static final String[] Submissive = new String[]{
         "爹再狠一点干我",
         "再深点！爹再深一点！",
@@ -107,19 +107,22 @@ public class AutoSM extends BaseModule {
     };
 
     private final Random r = new Random();
-
+    
+    @Override
+    public void onActivate() {
+        timer = 20*delay.get();
+    }
 
     @EventHandler
     private void onRender(Render3DEvent event) {
-        timer = Math.min(delay.get(), timer + event.frameTime);
+        timer = Math.min(20*delay.get(), timer + event.frameTime);
     }
 
     @EventHandler
     private void onTick(TickEvent.Pre event) {
         timer++;
-        if (mc.player != null && mc.world != null && timer >= delay.get()) {
+        if (mc.player != null && mc.world != null) {
             MOAN();
-            timer = 0;
         }
     }
 
@@ -128,7 +131,13 @@ public class AutoSM extends BaseModule {
         if (target == null) {
             return;
         }
-
+        if (timer < 20*delay.get()) {
+            if(Math.floor(timer)%149==37){
+                info("冷卻中，還有"+(delay.get()-timer/20.0)+"秒");
+            }
+            return;
+        }
+        timer = 0;
         String name = target.getName().getString();
         switch (moanmode.get()) {
             case S -> {
@@ -137,6 +146,7 @@ public class AutoSM extends BaseModule {
                     num = num < Submissive.length - 1 ? num + 1 : 0;
                 }
                 lastNum = num;
+                info("即將發送 "+Submissive[num].replace("%s", name));
                 ChatUtils.sendPlayerMsg(Submissive[num].replace("%s", name));
             }
             case M -> {
@@ -145,6 +155,7 @@ public class AutoSM extends BaseModule {
                     num = num < Dominant.length - 1 ? num + 1 : 0;
                 }
                 lastNum = num;
+                info("即將發送 "+Dominant[num].replace("%s", name));
                 ChatUtils.sendPlayerMsg(Dominant[num].replace("%s", name));
             }
         }
